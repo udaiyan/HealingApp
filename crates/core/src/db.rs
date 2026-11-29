@@ -80,7 +80,9 @@ pub fn open_session(path: &Path, key_hex: &str) -> Result<Connection> {
         std::fs::create_dir_all(parent)?;
     }
     if key_hex.len() != 64 || hex::decode(key_hex).is_err() {
-        return Err(CoreError::Crypto("session key must be 32 bytes of hex".into()));
+        return Err(CoreError::Crypto(
+            "session key must be 32 bytes of hex".into(),
+        ));
     }
     let conn = Connection::open(path)?;
     conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", key_hex))?;
@@ -172,8 +174,7 @@ pub fn save_bundle(conn: &Connection, b: &ProtocolBundle) -> Result<()> {
 
     // Clear FTS rows for this protocol's phrases before deleting them.
     let phrase_ids: Vec<String> = {
-        let mut stmt =
-            tx.prepare("SELECT id FROM symptom_phrase WHERE protocol_id = ?1")?;
+        let mut stmt = tx.prepare("SELECT id FROM symptom_phrase WHERE protocol_id = ?1")?;
         let mut rows = stmt.query(params![p.id.to_string()])?;
         let mut ids = Vec::new();
         while let Some(r) = rows.next()? {
@@ -218,7 +219,10 @@ pub fn save_bundle(conn: &Connection, b: &ProtocolBundle) -> Result<()> {
         )?;
     }
 
-    tx.execute("DELETE FROM step WHERE protocol_id = ?1", params![p.id.to_string()])?;
+    tx.execute(
+        "DELETE FROM step WHERE protocol_id = ?1",
+        params![p.id.to_string()],
+    )?;
     for sm in &b.steps {
         let s = &sm.step;
         tx.execute(
@@ -277,8 +281,7 @@ fn read_protocol(row: &rusqlite::Row<'_>) -> rusqlite::Result<Protocol> {
         title: row.get(2)?,
         summary: row.get(3)?,
         version: row.get(4)?,
-        status: ProtocolStatus::parse(&row.get::<_, String>(5)?)
-            .unwrap_or(ProtocolStatus::Draft),
+        status: ProtocolStatus::parse(&row.get::<_, String>(5)?).unwrap_or(ProtocolStatus::Draft),
         approved_at: row.get(6)?,
         stop_advice: row.get(7)?,
         see_doctor: row.get(8)?,
@@ -341,9 +344,8 @@ pub fn get_bundle(conn: &Connection, id: Uuid) -> Result<Option<ProtocolBundle>>
 
     let mut questions = Vec::new();
     {
-        let mut stmt = conn.prepare(
-            "SELECT id, text FROM clarifying_question WHERE protocol_id = ?1",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id, text FROM clarifying_question WHERE protocol_id = ?1")?;
         let mut rows = stmt.query(params![id.to_string()])?;
         while let Some(r) = rows.next()? {
             questions.push(ClarifyingQuestion {
@@ -390,9 +392,8 @@ pub fn steps_for(conn: &Connection, protocol_id: Uuid) -> Result<Vec<StepWithMed
         }
     }
     for sm in out.iter_mut() {
-        let mut stmt = conn.prepare(
-            "SELECT id, path, mime, sha256, caption FROM media WHERE step_id = ?1",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id, path, mime, sha256, caption FROM media WHERE step_id = ?1")?;
         let mut rows = stmt.query(params![sm.step.id.to_string()])?;
         while let Some(r) = rows.next()? {
             sm.media.push(Media {
@@ -408,10 +409,7 @@ pub fn steps_for(conn: &Connection, protocol_id: Uuid) -> Result<Vec<StepWithMed
     Ok(out)
 }
 
-pub fn screening_for(
-    conn: &Connection,
-    protocol_id: Uuid,
-) -> Result<Vec<ScreeningQuestion>> {
+pub fn screening_for(conn: &Connection, protocol_id: Uuid) -> Result<Vec<ScreeningQuestion>> {
     let mut stmt = conn.prepare(
         "SELECT id, text, blocking_answer, blocked_message
          FROM screening_question WHERE protocol_id = ?1 ORDER BY rowid",
@@ -483,9 +481,8 @@ pub fn approved_protocols(conn: &Connection, healer_id: Uuid) -> Result<Vec<Prot
     let mut rows = stmt.query(params![healer_id.to_string()])?;
     while let Some(r) = rows.next()? {
         let id = Uuid::parse_str(&r.get::<_, String>(0)?).unwrap_or_default();
-        let mut qstmt = conn.prepare(
-            "SELECT id, text FROM clarifying_question WHERE protocol_id = ?1",
-        )?;
+        let mut qstmt =
+            conn.prepare("SELECT id, text FROM clarifying_question WHERE protocol_id = ?1")?;
         let questions = qstmt
             .query_map(params![id.to_string()], |q| {
                 Ok((
@@ -529,7 +526,10 @@ pub fn fts_phrase_ids(conn: &Connection, text: &str, limit: usize) -> Result<Vec
     let rows = stmt
         .query_map(params![q, limit as i64], |r| r.get::<_, String>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(rows.iter().filter_map(|s| Uuid::parse_str(s).ok()).collect())
+    Ok(rows
+        .iter()
+        .filter_map(|s| Uuid::parse_str(s).ok())
+        .collect())
 }
 
 pub fn store_phrase_embedding(

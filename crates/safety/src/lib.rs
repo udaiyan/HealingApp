@@ -50,7 +50,9 @@ pub fn normalize(text: &str) -> String {
 /// Negation does **not** suppress a flag in version 1.
 pub fn check_red_flags<'a>(rules: &'a [RedFlagRule], text: &str) -> Option<&'a RedFlagRule> {
     let norm = normalize(text);
-    rules.iter().find(|r| r.any.iter().any(|p| norm.contains(&normalize(p))))
+    rules
+        .iter()
+        .find(|r| r.any.iter().any(|p| norm.contains(&normalize(p))))
 }
 
 /// Question IDs the healer must answer before approval, per practice.
@@ -86,10 +88,7 @@ pub fn required_question_ids(practice: Practice) -> &'static [&'static str] {
 }
 
 /// Returns a blocking message when the built-in rules forbid proceeding.
-pub fn built_in_block(
-    practice: Practice,
-    answers: &HashMap<&str, bool>,
-) -> Option<&'static str> {
+pub fn built_in_block(practice: Practice, answers: &HashMap<&str, bool>) -> Option<&'static str> {
     match practice {
         Practice::Herbs => {
             if answers.get("pregnancy").copied().unwrap_or(false)
@@ -102,9 +101,7 @@ pub fn built_in_block(
         }
         Practice::Diet => {
             if answers.get("eating_disorder").copied().unwrap_or(false) {
-                Some(
-                    "Diet protocols are blocked for clients with a history of eating disorder.",
-                )
+                Some("Diet protocols are blocked for clients with a history of eating disorder.")
             } else {
                 None
             }

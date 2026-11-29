@@ -21,7 +21,7 @@ fn setup(tmp: &std::path::Path) -> (std::path::PathBuf, ed25519_dalek::SigningKe
             1
         ],
     )
-        .unwrap();
+    .unwrap();
     let proto_id = Uuid::new_v4();
     conn.execute(
         "INSERT INTO protocol (id, healer_id, title, summary, version, status, approved_at, stop_advice, see_doctor)
@@ -57,7 +57,7 @@ fn pack_round_trip() {
         &public_key_b64(&key),
         1,
     )
-        .unwrap();
+    .unwrap();
 
     assert_eq!(manifest.format_version, 1);
     assert!(pack_path.exists());
@@ -87,11 +87,14 @@ fn wrong_signature_is_rejected() {
         &public_key_b64(&other),
         1,
     )
-        .unwrap();
+    .unwrap();
 
     let mut trust = TrustStore::default();
     let result = import_pack(&pack_path, &tmp.path().join("imported"), &mut trust);
-    assert!(result.is_err(), "pack with a mismatched key must be rejected");
+    assert!(
+        result.is_err(),
+        "pack with a mismatched key must be rejected"
+    );
 }
 
 proptest! {

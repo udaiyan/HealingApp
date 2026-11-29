@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc f1c4935bbbb2c696c41e04ad6884358efa3700823f3cd2238691283515746a17 # shrinks to s = "¡.."
+cc 38482899f9b5dbc82d9597e4938d5eaf8c272341f0fab4ae4ccdfec06240edb7 # shrinks to s = "¡/."

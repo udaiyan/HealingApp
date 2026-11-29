@@ -44,7 +44,9 @@ pub struct Imported {
     pub dir: PathBuf,
 }
 
-/// A path is safe when it is relative, uses forward slashes and has no `..`.
+/// A path is safe when it is relative, uses forward slashes, has no `..`
+/// or `.` segment, and no empty segment. `notes..txt` is a single segment
+/// and stays valid; only standalone `.` and `..` segments are rejected.
 pub fn is_safe_relative(path: &str) -> bool {
     if path.is_empty() || path.starts_with('/') || path.contains('\\') {
         return false;
@@ -56,14 +58,12 @@ pub fn is_safe_relative(path: &str) -> bool {
     if !p.components().all(|c| matches!(c, Component::Normal(_))) {
         return false;
     }
-    !path.split('/').any(|seg| seg == ".." || seg.is_empty())
+    !path
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == "..")
 }
 
-fn collect_files(
-    root: &Path,
-    current: &Path,
-    out: &mut Vec<(String, PathBuf)>,
-) -> Result<()> {
+fn collect_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
     for entry in std::fs::read_dir(current)? {
         let entry = entry?;
         let path = entry.path();
@@ -132,8 +132,7 @@ pub fn export_pack(
     }
     let file = std::fs::File::create(out)?;
     let mut zw = zip::ZipWriter::new(file);
-    let opts =
-        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     zw.start_file("manifest.json", opts)?;
     zw.write_all(&manifest_bytes)?;
@@ -184,7 +183,10 @@ pub fn import_pack(pack_path: &Path, dest: &Path, trust: &mut TrustStore) -> Res
         }
         let mode = entry.unix_mode().unwrap_or(0);
         if mode & 0o170000 == 0o120000 {
-            return Err(CoreError::Pack(format!("links are not allowed: {}", entry.name())));
+            return Err(CoreError::Pack(format!(
+                "links are not allowed: {}",
+                entry.name()
+            )));
         }
         names.push(entry.name().to_string());
     }

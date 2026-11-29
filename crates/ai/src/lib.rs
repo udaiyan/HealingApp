@@ -23,8 +23,13 @@ pub struct Question {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "decision", rename_all = "snake_case")]
 pub enum Decision {
-    Match { protocol_id: Uuid },
-    Ask { protocol_id: Uuid, question_id: Uuid },
+    Match {
+        protocol_id: Uuid,
+    },
+    Ask {
+        protocol_id: Uuid,
+        question_id: Uuid,
+    },
     None,
 }
 
