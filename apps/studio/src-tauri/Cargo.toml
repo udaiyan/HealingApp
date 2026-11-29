@@ -1,0 +1,12 @@
+[package]
+name = "studio-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "studio"
+path = "src/main.rs"
+
+[dependencies]
+healing-core = { path = "../../../crates/core" }

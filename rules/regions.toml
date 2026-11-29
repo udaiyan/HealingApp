@@ -1,0 +1,20 @@
+[[region]]
+id = "uk"
+name = "United Kingdom"
+emergency = "999"
+urgent = "111"
+crisis = "116 123 (Samaritans)"
+
+[[region]]
+id = "usa"
+name = "United States"
+emergency = "911"
+urgent = "911"
+crisis = "988 (Suicide & Crisis Lifeline)"
+
+[[region]]
+id = "other"
+name = "Other region"
+emergency = "Your local emergency number"
+urgent = "Your local urgent care number"
+crisis = "Your local crisis line"

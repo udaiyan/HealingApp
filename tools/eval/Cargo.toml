@@ -1,0 +1,14 @@
+[package]
+name = "eval-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "eval-runner"
+path = "src/main.rs"
+
+[dependencies]
+healing-safety = { path = "../../crates/safety" }
+serde.workspace = true
+serde_json.workspace = true

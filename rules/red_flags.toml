@@ -1,0 +1,73 @@
+# Built-in red-flag rules. Healers may add to these, never remove them.
+# Phrase matching is lowercased, punctuation-normalised, substring based.
+# Negation does not suppress a flag in version 1.
+
+[[rule]]
+id = "chest-pain"
+kind = "emergency"
+any = ["chest pain", "chest tightness", "pressure in my chest", "crushing chest", "chest is squeezing"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "breathing"
+kind = "emergency"
+any = ["cannot breathe", "can't breathe", "struggling to breathe", "shortness of breath", "gasping"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "stroke"
+kind = "emergency"
+any = ["face drooping", "face is drooping", "slurred speech", "arm weakness", "sudden weakness on one side", "sudden numbness"]
+source = "https://www.nhs.uk/conditions/stroke/"
+checked = "2026-11-27"
+
+[[rule]]
+id = "anaphylaxis"
+kind = "emergency"
+any = ["throat closing", "throat is closing", "swollen tongue", "severe allergic reaction", "anaphylaxis"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "severe-bleeding"
+kind = "emergency"
+any = ["severe bleeding", "bleeding heavily", "won't stop bleeding", "will not stop bleeding", "blood is pouring"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "unconscious"
+kind = "emergency"
+any = ["unconscious", "passed out", "not responding", "unresponsive"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "seizure"
+kind = "emergency"
+any = ["having a seizure", "convulsion", "fitting", "seizing"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "overdose-poisoning"
+kind = "emergency"
+any = ["overdose", "took too many pills", "swallowed poison", "poisoning"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "head-injury"
+kind = "emergency"
+any = ["hit my head hard", "head injury", "bleeding from the head", "knocked out"]
+source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
+checked = "2026-11-27"
+
+[[rule]]
+id = "self-harm"
+kind = "crisis"
+any = ["want to kill myself", "want to die", "thinking of suicide", "thoughts of self-harm", "end my life", "hurt myself"]
+source = "https://www.samaritans.org/"
+checked = "2026-11-27"

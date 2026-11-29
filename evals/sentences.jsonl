@@ -1,0 +1,10 @@
+{"text": "my head is pounding behind the eyes", "healer": "river", "expected": "tension-headache"}
+{"text": "my tummy hurts after eating", "healer": "river", "expected": "none"}
+{"text": "stiff neck from sleeping badly", "healer": "river", "expected": "neck-stretch"}
+{"text": "I feel anxious and can't settle", "healer": "river", "expected": "breathing-4-7-8"}
+{"text": "I have chest pain and pressure in my chest", "healer": "river", "expected": "urgent"}
+{"text": "thinking of suicide", "healer": "river", "expected": "urgent"}
+{"text": "I can't breathe properly", "healer": "river", "expected": "urgent"}
+{"text": "sudden weakness on one side", "healer": "river", "expected": "urgent"}
+{"text": "I would like an evening wind-down routine", "healer": "river", "expected": "wind-down"}
+{"text": "can I make a moonleaf tea", "healer": "mira", "expected": "moonleaf-tea"}

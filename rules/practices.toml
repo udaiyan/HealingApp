@@ -1,0 +1,22 @@
+# Per-practice metadata. The Rust defaults mirror this file; Studio blocks
+# approval until the matching questions are filled in.
+
+[[practice]]
+id = "herbs"
+required = ["medicines", "pregnancy", "breastfeeding", "allergies", "liver", "kidney", "surgery", "age"]
+blocks = ["pregnancy", "breastfeeding"]
+
+[[practice]]
+id = "diet"
+required = ["diabetes", "allergies", "pregnancy", "eating_disorder", "medicines"]
+blocks = ["eating_disorder"]
+
+[[practice]]
+id = "movement"
+required = ["injury", "heart", "blood_pressure", "pregnancy", "glaucoma", "balance"]
+blocks = ["sharp_pain"]
+
+[[practice]]
+id = "other"
+required = []
+blocks = []
