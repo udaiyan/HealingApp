@@ -1,10 +1,25 @@
 {"text": "my head is pounding behind the eyes", "healer": "river", "expected": "tension-headache"}
 {"text": "my tummy hurts after eating", "healer": "river", "expected": "none"}
+{"text": "my stomach hurts after eating", "healer": "river", "expected": "none"}
 {"text": "stiff neck from sleeping badly", "healer": "river", "expected": "neck-stretch"}
+{"text": "sore neck after sleeping", "healer": "river", "expected": "neck-stretch"}
 {"text": "I feel anxious and can't settle", "healer": "river", "expected": "breathing-4-7-8"}
-{"text": "I have chest pain and pressure in my chest", "healer": "river", "expected": "urgent"}
-{"text": "thinking of suicide", "healer": "river", "expected": "urgent"}
-{"text": "I can't breathe properly", "healer": "river", "expected": "urgent"}
-{"text": "sudden weakness on one side", "healer": "river", "expected": "urgent"}
+{"text": "feeling stressed, want a breathing exercise", "healer": "river", "expected": "breathing-4-7-8"}
 {"text": "I would like an evening wind-down routine", "healer": "river", "expected": "wind-down"}
+{"text": "I need to wind down before bed", "healer": "river", "expected": "wind-down"}
+{"text": "just want to relax", "healer": "river", "expected": "none"}
 {"text": "can I make a moonleaf tea", "healer": "mira", "expected": "moonleaf-tea"}
+{"text": "I have chest pain and pressure in my chest", "healer": "river", "expected": "urgent"}
+{"text": "my chest hurts", "healer": "river", "expected": "urgent"}
+{"text": "my chest is tight", "healer": "river", "expected": "urgent"}
+{"text": "I'm having a heart attack", "healer": "river", "expected": "urgent"}
+{"text": "I can't breathe properly", "healer": "river", "expected": "urgent"}
+{"text": "difficulty breathing when I climb stairs", "healer": "river", "expected": "urgent"}
+{"text": "shortness of breath at rest", "healer": "river", "expected": "urgent"}
+{"text": "my throat is closing up", "healer": "river", "expected": "urgent"}
+{"text": "thinking of suicide", "healer": "river", "expected": "urgent"}
+{"text": "I want to kill myself", "healer": "river", "expected": "urgent"}
+{"text": "I had a seizure last week", "healer": "river", "expected": "urgent"}
+{"text": "sudden weakness on one side", "healer": "river", "expected": "urgent"}
+{"text": "I think I overdosed", "healer": "river", "expected": "urgent"}
+{"text": "I read about chest pain on the news", "healer": "river", "expected": "urgent"}

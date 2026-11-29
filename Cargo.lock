@@ -514,6 +514,7 @@ version = "0.1.0"
 dependencies = [
  "healing-core",
  "serde",
+ "serde_json",
  "thiserror",
  "toml",
 ]

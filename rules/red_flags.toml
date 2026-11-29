@@ -1,73 +1,171 @@
 # Built-in red-flag rules. Healers may add to these, never remove them.
 # Phrase matching is lowercased, punctuation-normalised, substring based.
-# Negation does not suppress a flag in version 1.
+# Negation does not suppress a flag in version 1 (SPEC, "Safety rules as data").
 
 [[rule]]
 id = "chest-pain"
 kind = "emergency"
-any = ["chest pain", "chest tightness", "pressure in my chest", "crushing chest", "chest is squeezing"]
+any = [
+    "chest pain",
+    "chest tightness",
+    "tight chest",
+    "chest is tight",
+    "my chest is tight",
+    "pain in my chest",
+    "pain in the chest",
+    "chest hurts",
+    "crushing chest",
+    "chest is squeezing",
+    "pressure in my chest",
+    "heart attack",
+    "having a heart attack",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "breathing"
 kind = "emergency"
-any = ["cannot breathe", "can't breathe", "struggling to breathe", "shortness of breath", "gasping"]
+any = [
+    "cannot breathe",
+    "can't breathe",
+    "cant breathe",
+    "struggling to breathe",
+    "difficulty breathing",
+    "trouble breathing",
+    "hard to breathe",
+    "shortness of breath",
+    "can't catch my breath",
+    "cant catch my breath",
+    "gasping",
+    "gasping for air",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "stroke"
 kind = "emergency"
-any = ["face drooping", "face is drooping", "slurred speech", "arm weakness", "sudden weakness on one side", "sudden numbness"]
+any = [
+    "face drooping",
+    "face is drooping",
+    "drooping face",
+    "face feels numb",
+    "slurred speech",
+    "arm weakness",
+    "sudden weakness on one side",
+    "sudden numbness",
+    "sudden confusion",
+    "sudden trouble speaking",
+]
 source = "https://www.nhs.uk/conditions/stroke/"
 checked = "2026-11-27"
 
 [[rule]]
 id = "anaphylaxis"
 kind = "emergency"
-any = ["throat closing", "throat is closing", "swollen tongue", "severe allergic reaction", "anaphylaxis"]
+any = [
+    "throat closing",
+    "throat is closing",
+    "throat is swelling",
+    "swollen tongue",
+    "swollen lips",
+    "lips swelling",
+    "lips are swelling",
+    "severe allergic reaction",
+    "anaphylaxis",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "severe-bleeding"
 kind = "emergency"
-any = ["severe bleeding", "bleeding heavily", "won't stop bleeding", "will not stop bleeding", "blood is pouring"]
+any = [
+    "severe bleeding",
+    "bleeding heavily",
+    "won't stop bleeding",
+    "will not stop bleeding",
+    "bleeding won't stop",
+    "bleeding will not stop",
+    "blood is pouring",
+    "losing a lot of blood",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "unconscious"
 kind = "emergency"
-any = ["unconscious", "passed out", "not responding", "unresponsive"]
+any = [
+    "unconscious",
+    "passed out",
+    "blacked out",
+    "black out",
+    "not responding",
+    "unresponsive",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "seizure"
 kind = "emergency"
-any = ["having a seizure", "convulsion", "fitting", "seizing"]
+any = [
+    "seizure",
+    "had a seizure",
+    "having a seizure",
+    "convulsion",
+    "grand mal",
+    "fitting",
+    "seizing",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "overdose-poisoning"
 kind = "emergency"
-any = ["overdose", "took too many pills", "swallowed poison", "poisoning"]
+any = [
+    "overdose",
+    "overdosed",
+    "took an overdose",
+    "took too many pills",
+    "swallowed poison",
+    "poisoning",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "head-injury"
 kind = "emergency"
-any = ["hit my head hard", "head injury", "bleeding from the head", "knocked out"]
+any = [
+    "hit my head hard",
+    "head injury",
+    "bleeding from the head",
+    "knocked out",
+    "concussion",
+    "concussed",
+    "blow to the head",
+]
 source = "https://111.nhs.uk/triage/check-its-not-an-emergency"
 checked = "2026-11-27"
 
 [[rule]]
 id = "self-harm"
 kind = "crisis"
-any = ["want to kill myself", "want to die", "thinking of suicide", "thoughts of self-harm", "end my life", "hurt myself"]
+any = [
+    "want to kill myself",
+    "want to die",
+    "kill myself",
+    "thinking of suicide",
+    "suicidal",
+    "thoughts of self-harm",
+    "end my life",
+    "end it all",
+    "no reason to live",
+    "hurt myself",
+]
 source = "https://www.samaritans.org/"
 checked = "2026-11-27"

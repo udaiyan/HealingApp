@@ -1,5 +1,7 @@
 # Per-practice metadata. The Rust defaults mirror this file; Studio blocks
 # approval until the matching questions are filled in.
+# `blocks` are pre-screen block reasons. Movement's "stop on sharp pain" is
+# a runtime stop in the step viewer, not a pre-screen block (SPEC, "Rules by practice").
 
 [[practice]]
 id = "herbs"
@@ -14,7 +16,7 @@ blocks = ["eating_disorder"]
 [[practice]]
 id = "movement"
 required = ["injury", "heart", "blood_pressure", "pregnancy", "glaucoma", "balance"]
-blocks = ["sharp_pain"]
+blocks = []
 
 [[practice]]
 id = "other"
