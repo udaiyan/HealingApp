@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -6,9 +6,10 @@ use argon2::Argon2;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tauri::State;
+use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
-use healing_core::crypto::{generate_keypair, seed_b64};
+use healing_core::crypto::{generate_keypair, seed_b64, sha256_file};
 use healing_core::db;
 use healing_core::types::{
     ClarifyingQuestion, Healer, Media, Practice, Protocol, ProtocolBundle, ProtocolStatus,
@@ -37,6 +38,16 @@ pub struct DraftStepInput {
     pub instruction: String,
     pub duration_seconds: Option<i64>,
     pub caution: Option<String>,
+    #[serde(default)]
+    pub media: Vec<DraftMediaInput>,
+}
+
+#[derive(Deserialize)]
+pub struct DraftMediaInput {
+    pub path: String,
+    pub mime: String,
+    pub caption: String,
+    pub sha256: String,
 }
 
 #[derive(Deserialize)]
@@ -60,20 +71,26 @@ pub struct SaveDraftInput {
     pub screening: Vec<DraftScreeningInput>,
 }
 
-fn auth_file(data_dir: &std::path::Path) -> PathBuf {
+#[derive(Serialize)]
+pub struct PickedMedia {
+    pub path: String,
+    pub mime: String,
+    pub sha256: String,
+}
+
+fn auth_file(data_dir: &Path) -> PathBuf {
     data_dir.join("studio_password.hash")
 }
 
-fn read_password_hash(data_dir: &std::path::Path) -> Option<String> {
+fn read_password_hash(data_dir: &Path) -> Option<String> {
     std::fs::read_to_string(auth_file(data_dir)).ok()
 }
 
-fn write_password_hash(data_dir: &std::path::Path, hash: &str) -> Result<(), String> {
+fn write_password_hash(data_dir: &Path, hash: &str) -> Result<(), String> {
     std::fs::write(auth_file(data_dir), hash).map_err(|e| format!("write auth: {e}"))
 }
 
 fn hash_password(password: &str) -> Result<String, String> {
-    // Salt from a v4 UUID: 16 random bytes, no extra dependency needed.
     let salt_bytes = *Uuid::new_v4().as_bytes();
     let salt = SaltString::encode_b64(&salt_bytes).map_err(|e| format!("salt: {e}"))?;
     Argon2::default()
@@ -89,7 +106,7 @@ fn verify_password(password: &str, hash: &str) -> Result<bool, String> {
         .is_ok())
 }
 
-fn ensure_healer(conn: &Connection, data_dir: &std::path::Path) -> Result<Uuid, String> {
+fn ensure_healer(conn: &Connection, data_dir: &Path) -> Result<Uuid, String> {
     let existing = db::list_healers(conn)
         .map_err(|e| format!("list healers: {e}"))?
         .into_iter()
@@ -123,12 +140,27 @@ fn current_healer_id(conn: &Connection) -> Result<Uuid, String> {
         .ok_or_else(|| "no healer; run unlock first".to_string())
 }
 
+fn mime_for(path: &Path) -> String {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase())
+        .as_deref()
+    {
+        Some("mp4") => "video/mp4".into(),
+        Some("webm") => "video/webm".into(),
+        Some("jpg") | Some("jpeg") => "image/jpeg".into(),
+        Some("png") => "image/png".into(),
+        Some("webp") => "image/webp".into(),
+        _ => "application/octet-stream".into(),
+    }
+}
+
 #[tauri::command]
 pub fn unlock(state: State<'_, StudioState>, password: String) -> Result<UnlockResponse, String> {
     if password.len() < 8 {
         return Err("Password must be at least 8 characters.".into());
     }
-
     let first_time = read_password_hash(&state.data_dir).is_none();
     if first_time {
         let h = hash_password(&password)?;
@@ -140,12 +172,9 @@ pub fn unlock(state: State<'_, StudioState>, password: String) -> Result<UnlockR
             return Err("Incorrect password.".into());
         }
     }
-
     state.unlocked.store(true, Ordering::SeqCst);
-
     let conn = state.db.lock().map_err(|e| format!("lock: {e}"))?;
     ensure_healer(&conn, &state.data_dir)?;
-
     Ok(UnlockResponse { first_time })
 }
 
@@ -180,6 +209,56 @@ pub fn get_protocol(
         .map_err(|e| format!("get: {e}"))?
         .ok_or_else(|| format!("protocol {id} not found"))?;
     serde_json::to_value(&bundle).map_err(|e| format!("serialize: {e}"))
+}
+
+/// Opens a native file picker, copies the chosen file into `<data_dir>/media/<uuid>.<ext>`,
+/// and returns its relative path, MIME type and SHA-256.
+#[tauri::command]
+pub fn pick_media(
+    app: tauri::AppHandle,
+    state: State<'_, StudioState>,
+) -> Result<Option<PickedMedia>, String> {
+    state.require_unlocked()?;
+
+    let chosen = app
+        .dialog()
+        .file()
+        .add_filter(
+            "Images and video",
+            &["jpg", "jpeg", "png", "webp", "mp4", "webm"],
+        )
+        .blocking_pick_file();
+
+    let Some(picked) = chosen else {
+        return Ok(None);
+    };
+    let src: PathBuf = picked
+        .as_path()
+        .ok_or_else(|| "picked path invalid".to_string())?
+        .to_path_buf();
+
+    let media_dir = state.data_dir.join("media");
+    std::fs::create_dir_all(&media_dir).map_err(|e| format!("create media dir: {e}"))?;
+
+    let ext = src
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("bin")
+        .to_lowercase();
+    let stored_name = format!("{}.{}", Uuid::new_v4(), ext);
+    let dest = media_dir.join(&stored_name);
+
+    std::fs::copy(&src, &dest).map_err(|e| format!("copy media: {e}"))?;
+
+    let sha = sha256_file(&dest).map_err(|e| format!("hash media: {e}"))?;
+    let mime = mime_for(&dest);
+    let rel_path = format!("media/{stored_name}");
+
+    Ok(Some(PickedMedia {
+        path: rel_path,
+        mime,
+        sha256: sha,
+    }))
 }
 
 #[tauri::command]
@@ -237,7 +316,18 @@ pub fn save_draft(state: State<'_, StudioState>, input: SaveDraftInput) -> Resul
                     duration_seconds: s.duration_seconds,
                     caution: s.caution,
                 },
-                media: Vec::<Media>::new(),
+                media: s
+                    .media
+                    .into_iter()
+                    .map(|m| Media {
+                        id: Uuid::new_v4(),
+                        step_id: Uuid::nil(),
+                        path: m.path,
+                        mime: m.mime,
+                        sha256: m.sha256,
+                        caption: m.caption,
+                    })
+                    .collect(),
             })
             .collect(),
         questions: input
@@ -275,4 +365,38 @@ pub fn save_draft(state: State<'_, StudioState>, input: SaveDraftInput) -> Resul
 
     db::save_bundle(&conn, &bundle).map_err(|e| format!("save: {e}"))?;
     Ok(id.to_string())
+}
+
+#[tauri::command]
+pub fn approve_protocol(state: State<'_, StudioState>, id: String) -> Result<(), String> {
+    state.require_unlocked()?;
+    let uid = Uuid::parse_str(&id).map_err(|e| format!("id: {e}"))?;
+    let conn = state.db.lock().map_err(|e| format!("lock: {e}"))?;
+    let bundle = db::get_bundle(&conn, uid)
+        .map_err(|e| format!("get: {e}"))?
+        .ok_or_else(|| "protocol not found".to_string())?;
+    if bundle.protocol.title.trim().is_empty() {
+        return Err("Title is required.".into());
+    }
+    if bundle.steps.is_empty() {
+        return Err("At least one step is required.".into());
+    }
+    if bundle.protocol.stop_advice.trim().is_empty() || bundle.protocol.see_doctor.trim().is_empty()
+    {
+        return Err("Stop advice and 'when to see a doctor' are required.".into());
+    }
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    db::set_status(&conn, uid, ProtocolStatus::Approved, Some(&now))
+        .map_err(|e| format!("approve: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn retire_protocol(state: State<'_, StudioState>, id: String) -> Result<(), String> {
+    state.require_unlocked()?;
+    let uid = Uuid::parse_str(&id).map_err(|e| format!("id: {e}"))?;
+    let conn = state.db.lock().map_err(|e| format!("lock: {e}"))?;
+    db::set_status(&conn, uid, ProtocolStatus::Retired, None)
+        .map_err(|e| format!("retire: {e}"))?;
+    Ok(())
 }

@@ -7,10 +7,18 @@ export interface ProtocolRow {
   approved_at: string | null;
 }
 
+export interface DraftMediaInput {
+  path: string;
+  mime: string;
+  caption: string;
+  sha256: string;
+}
+
 export interface DraftStepInput {
   instruction: string;
   duration_seconds: number | null;
   caution: string | null;
+  media: DraftMediaInput[];
 }
 
 export interface DraftScreeningInput {
@@ -30,4 +38,10 @@ export interface SaveDraftInput {
   steps: DraftStepInput[];
   questions: string[];
   screening: DraftScreeningInput[];
+}
+
+export interface PickedMedia {
+  path: string;
+  mime: string;
+  sha256: string;
 }

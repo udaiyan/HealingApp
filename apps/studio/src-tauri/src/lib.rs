@@ -12,6 +12,7 @@ use state::StudioState;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -32,6 +33,9 @@ pub fn run() {
             commands::list_protocols,
             commands::get_protocol,
             commands::save_draft,
+            commands::pick_media,
+            commands::approve_protocol,
+            commands::retire_protocol,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
