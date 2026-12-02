@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { PickedMedia, ProtocolRow, SaveDraftInput } from "./types";
+import type {
+  BackupResponse,
+  PickedMedia,
+  ProtocolRow,
+  PublishResponse,
+  RestoreResponse,
+  SaveDraftInput,
+  TryMatchResult,
+} from "./types";
 
 export async function unlock(password: string): Promise<{ first_time: boolean }> {
   return invoke("unlock", { password });
@@ -27,4 +35,23 @@ export async function approveProtocol(id: string): Promise<void> {
 
 export async function retireProtocol(id: string): Promise<void> {
   return invoke("retire_protocol", { id });
+}
+
+export async function tryMatch(
+    text: string,
+    regionId: string = "uk",
+): Promise<TryMatchResult> {
+  return invoke("try_match", { text, regionId });
+}
+
+export async function publishPack(): Promise<PublishResponse | null> {
+  return invoke("publish_pack");
+}
+
+export async function backupStudio(): Promise<BackupResponse | null> {
+  return invoke("backup");
+}
+
+export async function restoreStudio(): Promise<RestoreResponse> {
+  return invoke("restore");
 }

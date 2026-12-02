@@ -25,12 +25,19 @@
   function onCancel() {
     route = { name: "list" };
   }
+  function onRestored() {
+    route = { name: "unlock" };
+  }
 </script>
 
 {#if route.name === "unlock"}
   <Unlock onUnlocked={onUnlocked} />
 {:else if route.name === "list"}
-  <ProtocolList onNew={onNewProtocol} onEdit={onEditProtocol} />
+  <ProtocolList
+    onNew={onNewProtocol}
+    onEdit={onEditProtocol}
+    onRestored={onRestored}
+  />
 {:else if route.name === "form"}
   <ProtocolForm editId={route.editId} onSaved={onSaved} onCancel={onCancel} />
 {/if}

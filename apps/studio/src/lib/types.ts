@@ -45,3 +45,32 @@ export interface PickedMedia {
   mime: string;
   sha256: string;
 }
+
+export interface TryMatchRow {
+  protocol_id: string;
+  title: string;
+  summary: string;
+  score: number;
+  best_phrase: string;
+}
+
+export interface TryMatchResult {
+  urgent: string | null;
+  matches: TryMatchRow[];
+}
+
+export interface PublishResponse {
+  path: string;
+  pack_version: number;
+  file_count: number;
+}
+
+export interface BackupResponse {
+  path: string;
+  size_bytes: number;
+}
+
+export interface RestoreResponse {
+  cancelled: boolean;
+  path: string | null;
+}

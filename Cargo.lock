@@ -3486,6 +3486,7 @@ dependencies = [
  "argon2",
  "chrono",
  "healing-core",
+ "healing-safety",
  "hex",
  "rusqlite",
  "serde",
@@ -3495,6 +3496,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "uuid",
+ "zip",
 ]
 
 [[package]]

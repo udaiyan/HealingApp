@@ -36,6 +36,10 @@ pub fn run() {
             commands::pick_media,
             commands::approve_protocol,
             commands::retire_protocol,
+            commands::try_match,
+            commands::publish_pack,
+            commands::backup,
+            commands::restore,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
