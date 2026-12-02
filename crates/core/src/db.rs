@@ -42,9 +42,18 @@ CREATE INDEX idx_step_protocol ON step(protocol_id, position);
 "#];
 
 pub const SESSION_MIGRATIONS: &[&str] = &[r#"
-CREATE TABLE session (id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
-  healer_id TEXT NOT NULL, client_text TEXT NOT NULL, protocol_id TEXT,
-  protocol_version INTEGER, outcome TEXT NOT NULL);
+CREATE TABLE session (
+  id TEXT PRIMARY KEY,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  healer_id TEXT NOT NULL,
+  healer_name TEXT,
+  client_text TEXT NOT NULL,
+  protocol_id TEXT,
+  protocol_title TEXT,
+  protocol_version INTEGER,
+  outcome TEXT NOT NULL
+);
 "#];
 
 fn migrate(conn: &Connection, migrations: &[&str]) -> Result<()> {
@@ -69,12 +78,18 @@ pub fn open_content(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
-/// Opens the session database.
-///
-/// Phase 1 uses plain SQLite (`bundled`). Phase 6 switches the workspace
-/// dependency to `bundled-sqlcipher-vendored-openssl`, at which point the
-/// `PRAGMA key` below encrypts the database with SQLCipher. On plain SQLite
-/// the unknown pragma is silently ignored, so the code is forward-compatible.
+/// Opens the session database without encryption. Used in Phase 4.
+/// Phase 6 switches to `open_session` with SQLCipher.
+pub fn open_session_plain(path: &Path) -> Result<Connection> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let conn = Connection::open(path)?;
+    migrate(&conn, SESSION_MIGRATIONS)?;
+    Ok(conn)
+}
+
+/// Opens the encrypted session database. `key_hex` is 64 hex characters.
 pub fn open_session(path: &Path, key_hex: &str) -> Result<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -172,7 +187,6 @@ pub fn save_bundle(conn: &Connection, b: &ProtocolBundle) -> Result<()> {
         )?;
     }
 
-    // Clear FTS rows for this protocol's phrases before deleting them.
     let phrase_ids: Vec<String> = {
         let mut stmt = tx.prepare("SELECT id FROM symptom_phrase WHERE protocol_id = ?1")?;
         let mut rows = stmt.query(params![p.id.to_string()])?;
@@ -441,7 +455,6 @@ pub fn set_status(
     Ok(())
 }
 
-/// Returns an approved protocol to draft and raises its version.
 pub fn reopen_for_edit(conn: &Connection, id: Uuid) -> Result<()> {
     conn.execute(
         "UPDATE protocol SET status = 'draft', approved_at = NULL,
@@ -501,7 +514,6 @@ pub fn approved_protocols(conn: &Connection, healer_id: Uuid) -> Result<Vec<Prot
     Ok(out)
 }
 
-/// Escapes client text for FTS5 by quoting each token.
 pub fn fts_query(text: &str) -> Option<String> {
     let mut parts = Vec::new();
     for tok in text.split(|c: char| !c.is_alphanumeric()) {
