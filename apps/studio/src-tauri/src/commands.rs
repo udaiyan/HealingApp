@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -226,10 +226,7 @@ pub fn pick_media(
     let chosen = app
         .dialog()
         .file()
-        .add_filter(
-            "Images and video",
-            &["jpg", "jpeg", "png", "webp", "mp4", "webm"],
-        )
+        .add_filter("Images and video", &["jpg", "jpeg", "png", "webp", "mp4", "webm"])
         .blocking_pick_file();
     let Some(picked) = chosen else {
         return Ok(None);
@@ -361,6 +358,17 @@ pub fn save_draft(state: State<'_, StudioState>, input: SaveDraftInput) -> Resul
     };
 
     db::save_bundle(&conn, &bundle).map_err(|e| format!("save: {e}"))?;
+
+    if let Ok(embedder_guard) = state.embedder.lock() {
+        if let Some(embedder) = embedder_guard.as_ref() {
+            for phrase in &bundle.phrases {
+                if let Ok(emb) = embedder.embed(&phrase.text) {
+                    let _ = db::store_phrase_embedding(&conn, phrase.id, &emb, embedder.model_name());
+                }
+            }
+        }
+    }
+
     Ok(id.to_string())
 }
 
@@ -378,7 +386,8 @@ pub fn approve_protocol(state: State<'_, StudioState>, id: String) -> Result<(),
     if bundle.steps.is_empty() {
         return Err("At least one step is required.".into());
     }
-    if bundle.protocol.stop_advice.trim().is_empty() || bundle.protocol.see_doctor.trim().is_empty()
+    if bundle.protocol.stop_advice.trim().is_empty()
+        || bundle.protocol.see_doctor.trim().is_empty()
     {
         return Err("Stop advice and 'when to see a doctor' are required.".into());
     }
@@ -415,25 +424,6 @@ pub struct TryMatchResult {
     pub matches: Vec<TryMatchRow>,
 }
 
-fn jaccard_score(text_norm: &str, phrase_norm: &str) -> f64 {
-    if text_norm.is_empty() || phrase_norm.is_empty() {
-        return 0.0;
-    }
-    let t_words: HashSet<&str> = text_norm.split_whitespace().collect();
-    let p_words: HashSet<&str> = phrase_norm.split_whitespace().collect();
-    let inter = t_words.intersection(&p_words).count() as f64;
-    let union = t_words.union(&p_words).count() as f64;
-    let jaccard = if union > 0.0 { inter / union } else { 0.0 };
-    let substring = if text_norm.contains(phrase_norm) || phrase_norm.contains(text_norm) {
-        0.4
-    } else {
-        0.0
-    };
-    (jaccard + substring).min(1.0)
-}
-
-/// Stub chooser: phrase text-similarity, no AI. Phase 5 replaces this with
-/// the real retrieval + constrained chooser. Safety gate still applies here.
 #[tauri::command]
 pub fn try_match(
     state: State<'_, StudioState>,
@@ -459,30 +449,64 @@ pub fn try_match(
         db::approved_protocols(&conn, healer_id).map_err(|e| format!("protocols: {e}"))?;
     let phrases = db::approved_phrases(&conn, healer_id).map_err(|e| format!("phrases: {e}"))?;
 
-    let norm_text = healing_safety::normalize(&text);
-    let mut best: HashMap<Uuid, (f64, String)> = HashMap::new();
+    let embedder_guard = state.embedder.lock().map_err(|e| format!("lock: {e}"))?;
+    let embedder = embedder_guard
+        .as_ref()
+        .ok_or("Embedder not loaded. Place qwen3-emb-0.6b.gguf in models folder.")?;
+
+    let query_emb = embedder.embed(&text).map_err(|e| format!("embed: {e}"))?;
+    let mut best: HashMap<Uuid, (f32, String)> = HashMap::new();
+
+    // 1. Process existing phrases (and lazily embed them if missing)
     for p in &phrases {
-        let norm_phrase = healing_safety::normalize(&p.text);
-        let s = jaccard_score(&norm_text, &norm_phrase);
+        let emb = if let Some(e) = &p.embedding {
+            e.clone()
+        } else {
+            match embedder.embed(&p.text) {
+                Ok(e) => {
+                    let _ = db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
+                    e
+                }
+                Err(_) => continue,
+            }
+        };
+        let sim = healing_ai::cosine(&query_emb, &emb);
         best.entry(p.protocol_id)
             .and_modify(|(b, bp)| {
-                if s > *b {
-                    *b = s;
+                if sim > *b {
+                    *b = sim;
                     *bp = p.text.clone();
                 }
             })
-            .or_insert((s, p.text.clone()));
+            .or_insert((sim, p.text.clone()));
+    }
+
+    // 2. Fallback for protocols with no phrases: embed the title
+    for rec in &protocols {
+        if !phrases.iter().any(|p| p.protocol_id == rec.id) {
+            if let Ok(e) = embedder.embed(&rec.title) {
+                let sim = healing_ai::cosine(&query_emb, &e);
+                best.entry(rec.id)
+                    .and_modify(|(b, bp)| {
+                        if sim > *b {
+                            *b = sim;
+                            *bp = rec.title.clone();
+                        }
+                    })
+                    .or_insert((sim, rec.title.clone()));
+            }
+        }
     }
 
     let mut rows: Vec<TryMatchRow> = Vec::new();
     for rec in protocols {
         if let Some((score, phrase)) = best.get(&rec.id) {
-            if *score > 0.0 {
+            if *score > 0.3 {
                 rows.push(TryMatchRow {
                     protocol_id: rec.id.to_string(),
                     title: rec.title,
                     summary: rec.summary,
-                    score: *score,
+                    score: *score as f64,
                     best_phrase: phrase.clone(),
                 });
             }
@@ -552,7 +576,6 @@ pub fn publish_pack(
     std::fs::create_dir_all(&tmp).map_err(|e| format!("mkdir temp: {e}"))?;
 
     let result = (|| -> Result<PublishResponse, String> {
-        // Copy the database and drop draft protocols from the copy.
         let temp_db = tmp.join("content.db");
         std::fs::copy(state.data_dir.join("studio.db"), &temp_db)
             .map_err(|e| format!("copy db: {e}"))?;
@@ -573,7 +596,8 @@ pub fn publish_pack(
                 .map_err(|e| format!("read media: {e}"))?
         };
 
-        std::fs::create_dir_all(tmp.join("media")).map_err(|e| format!("mkdir media: {e}"))?;
+        std::fs::create_dir_all(tmp.join("media"))
+            .map_err(|e| format!("mkdir media: {e}"))?;
         for rel in &media_paths {
             if !is_safe_relative(rel) {
                 return Err(format!("unsafe media path in db: {rel}"));
@@ -598,19 +622,18 @@ pub fn publish_pack(
             &public_key,
             next_version,
         )
-        .map_err(|e| format!("export: {e}"))?;
+            .map_err(|e| format!("export: {e}"))?;
 
-        // Only bump the stored version after the pack has been written.
         conn.execute(
             "UPDATE healer SET pack_version = ?1 WHERE id = ?2",
             rusqlite::params![next_version, healer.id.to_string()],
         )
-        .map_err(|e| format!("update pack_version: {e}"))?;
+            .map_err(|e| format!("update pack_version: {e}"))?;
 
         Ok(PublishResponse {
             path: dest.display().to_string(),
             pack_version: next_version,
-            file_count: manifest.files.len() + 2, // +manifest.json +signature
+            file_count: manifest.files.len() + 2,
         })
     })();
 
@@ -691,7 +714,6 @@ pub fn backup(
         .ok_or_else(|| "bad save path".to_string())?
         .to_path_buf();
 
-    // Checkpoint the database so the copy is internally consistent.
     {
         let conn = state.db.lock().map_err(|e| format!("lock: {e}"))?;
         let _ = conn.pragma_update(None, "wal_checkpoint", "FULL");
@@ -792,7 +814,6 @@ pub fn restore(
             return Err("backup missing studio.db".into());
         }
 
-        // Release the current database handle.
         {
             let mut guard = state.db.lock().map_err(|e| format!("lock: {e}"))?;
             *guard = Connection::open_in_memory().map_err(|e| format!("mem: {e}"))?;
@@ -800,7 +821,6 @@ pub fn restore(
 
         copy_dir_all(&tmp, &state.data_dir)?;
 
-        // Reopen the restored database.
         let db_path = state.data_dir.join("studio.db");
         let new_conn = db::open_content(&db_path).map_err(|e| format!("reopen: {e}"))?;
         {
@@ -808,7 +828,6 @@ pub fn restore(
             *guard = new_conn;
         }
 
-        // Password and healer may have changed; force re-unlock.
         state.unlocked.store(false, Ordering::SeqCst);
         Ok(())
     })();

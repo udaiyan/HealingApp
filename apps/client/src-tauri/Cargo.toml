@@ -19,6 +19,7 @@ tauri-build.workspace = true
 [dependencies]
 healing-core = { path = "../../../crates/core" }
 healing-safety = { path = "../../../crates/safety" }
+healing-ai = { path = "../../../crates/ai" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

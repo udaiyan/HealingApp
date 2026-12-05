@@ -1,6 +1,4 @@
-//! Matching pipeline: retrieval (cosine + FTS via RRF), then a chooser.
-
-use std::collections::HashMap;
+pub mod llama_impl;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -56,14 +54,39 @@ pub trait Chooser {
     fn is_urgent(&self, text: &str) -> Result<bool, AiError>;
 }
 
-/// Deterministic bag-of-bytes embedding, normalised. Used in CI.
-pub struct FakeEmbedder;
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    if n == 0 {
+        return 0.0;
+    }
+    let dot: f32 = a[..n].iter().zip(&b[..n]).map(|(x, y)| x * y).sum();
+    let na: f32 = a[..n].iter().map(|x| x * x).sum::<f32>().sqrt();
+    let nb: f32 = b[..n].iter().map(|x| x * x).sum::<f32>().sqrt();
+    if na == 0.0 || nb == 0.0 {
+        0.0
+    } else {
+        dot / (na * nb)
+    }
+}
 
+pub fn rrf(rankings: &[Vec<Uuid>], k: u32) -> Vec<(Uuid, f32)> {
+    let mut scores: std::collections::HashMap<Uuid, f32> = std::collections::HashMap::new();
+    for ranking in rankings {
+        for (rank, id) in ranking.iter().enumerate() {
+            *scores.entry(*id).or_insert(0.0) += 1.0 / (k as f32 + (rank + 1) as f32);
+        }
+    }
+    let mut out: Vec<(Uuid, f32)> = scores.into_iter().collect();
+    out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+/// Test double for use in environments without a model.
+pub struct FakeEmbedder;
 impl Embedder for FakeEmbedder {
     fn model_name(&self) -> &str {
         "fake"
     }
-
     fn embed(&self, text: &str) -> Result<Vec<f32>, AiError> {
         let mut out = vec![0f32; 32];
         for (i, b) in text.to_lowercase().bytes().enumerate() {
@@ -80,7 +103,6 @@ impl Embedder for FakeEmbedder {
 }
 
 pub struct FakeChooser;
-
 impl Chooser for FakeChooser {
     fn choose(
         &self,
@@ -90,36 +112,7 @@ impl Chooser for FakeChooser {
     ) -> Result<Decision, AiError> {
         Ok(Decision::None)
     }
-
     fn is_urgent(&self, _text: &str) -> Result<bool, AiError> {
         Ok(false)
     }
-}
-
-pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    let n = a.len().min(b.len());
-    if n == 0 {
-        return 0.0;
-    }
-    let dot: f32 = a[..n].iter().zip(&b[..n]).map(|(x, y)| x * y).sum();
-    let na: f32 = a[..n].iter().map(|x| x * x).sum::<f32>().sqrt();
-    let nb: f32 = b[..n].iter().map(|x| x * x).sum::<f32>().sqrt();
-    if na == 0.0 || nb == 0.0 {
-        0.0
-    } else {
-        dot / (na * nb)
-    }
-}
-
-/// Reciprocal rank fusion. Higher score is better.
-pub fn rrf(rankings: &[Vec<Uuid>], k: u32) -> Vec<(Uuid, f32)> {
-    let mut scores: HashMap<Uuid, f32> = HashMap::new();
-    for ranking in rankings {
-        for (rank, id) in ranking.iter().enumerate() {
-            *scores.entry(*id).or_insert(0.0) += 1.0 / (k as f32 + (rank + 1) as f32);
-        }
-    }
-    let mut out: Vec<(Uuid, f32)> = scores.into_iter().collect();
-    out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    out
 }

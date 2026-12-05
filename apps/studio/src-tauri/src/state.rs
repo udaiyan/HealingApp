@@ -4,10 +4,15 @@ use std::sync::Mutex;
 
 use rusqlite::Connection;
 
+use healing_ai::{Chooser, Embedder};
+
 pub struct StudioState {
     pub db: Mutex<Connection>,
     pub unlocked: AtomicBool,
     pub data_dir: PathBuf,
+    pub embedder: Mutex<Option<Box<dyn Send + Sync + Embedder>>>,
+    #[allow(dead_code)]
+    pub chooser: Mutex<Option<Box<dyn Send + Sync + Chooser>>>,
 }
 
 impl StudioState {

@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 use uuid::Uuid;
 
+use healing_ai::{Chooser, Embedder};
 use healing_core::pack::TrustStore;
 
 use crate::settings::Settings;
@@ -13,6 +14,8 @@ pub struct ClientState {
     pub settings: Mutex<Settings>,
     pub trust: Mutex<TrustStore>,
     pub sessions: Mutex<HashMap<Uuid, ActiveSession>>,
+    pub embedder: Mutex<Option<Box<dyn Send + Sync + Embedder>>>,
+    pub chooser: Mutex<Option<Box<dyn Send + Sync + Chooser>>>,
 }
 
 #[derive(Debug, Clone)]

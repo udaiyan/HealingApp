@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use rusqlite::{params, Connection};
@@ -7,6 +7,7 @@ use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
+use healing_ai::{Candidate, Question};
 use healing_core::crypto::sha256_file;
 use healing_core::db;
 use healing_core::pack::{import_pack, Imported};
@@ -14,7 +15,7 @@ use healing_core::types::ProtocolBundle;
 
 use crate::state::{ActiveSession, ClientState, ScreeningQuestionState, SessionState};
 
-const MIN_SCORE: f32 = 0.1;
+const MIN_SIMILARITY: f32 = 0.45;
 
 // -- settings --------------------------------------------------------------
 
@@ -210,6 +211,19 @@ fn import_pack_inner(
         .map(|p| p.len())
         .unwrap_or(0);
 
+    if let Ok(embedder_guard) = state.embedder.lock() {
+        if let Some(embedder) = embedder_guard.as_ref() {
+            let phrases = db::approved_phrases(&conn, healer.id).map_err(|e| format!("phrases: {e}"))?;
+            for p in &phrases {
+                if p.embedding.is_none() {
+                    if let Ok(emb) = embedder.embed(&p.text) {
+                        let _ = db::store_phrase_embedding(&conn, p.phrase_id, &emb, embedder.model_name());
+                    }
+                }
+            }
+        }
+    }
+
     Ok(ImportResponse {
         healer_id: healer.id.to_string(),
         healer_name: healer.name,
@@ -322,23 +336,6 @@ pub struct MessageResponse {
     pub score: Option<f32>,
 }
 
-fn jaccard_score(text_norm: &str, phrase_norm: &str) -> f32 {
-    if text_norm.is_empty() || phrase_norm.is_empty() {
-        return 0.0;
-    }
-    let t: std::collections::HashSet<&str> = text_norm.split_whitespace().collect();
-    let p: std::collections::HashSet<&str> = phrase_norm.split_whitespace().collect();
-    let inter = t.intersection(&p).count() as f32;
-    let union = t.union(&p).count() as f32;
-    let jac = if union > 0.0 { inter / union } else { 0.0 };
-    let sub = if text_norm.contains(phrase_norm) || phrase_norm.contains(text_norm) {
-        0.4
-    } else {
-        0.0
-    };
-    (jac + sub).min(1.0)
-}
-
 #[tauri::command]
 pub fn send_message(
     state: State<'_, ClientState>,
@@ -347,7 +344,6 @@ pub fn send_message(
 ) -> Result<MessageResponse, String> {
     let sid = Uuid::parse_str(&session_id).map_err(|e| format!("id: {e}"))?;
 
-    // Safety gate runs before anything else.
     let region_id = state
         .settings
         .lock()
@@ -357,12 +353,8 @@ pub fn send_message(
 
     if let Some(hit) = healing_safety::check_and_classify(&text, &region_id) {
         let (msg, region) = match hit {
-            healing_safety::RedFlagHit::Emergency {
-                message, region, ..
-            } => (message, region),
-            healing_safety::RedFlagHit::Crisis {
-                message, region, ..
-            } => (message, region),
+            healing_safety::RedFlagHit::Emergency { message, region, .. } => (message, region),
+            healing_safety::RedFlagHit::Crisis { message, region, .. } => (message, region),
         };
         let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         let session = sessions
@@ -402,33 +394,54 @@ pub fn send_message(
         db::approved_protocols(&conn, healer_id).map_err(|e| format!("protocols: {e}"))?;
     let phrases = db::approved_phrases(&conn, healer_id).map_err(|e| format!("phrases: {e}"))?;
 
-    let norm_text = healing_safety::normalize(&text);
-    let mut best: HashMap<Uuid, (f32, String)> = HashMap::new();
+    let embedder_guard = state.embedder.lock().map_err(|e| format!("lock: {e}"))?;
+    let embedder = embedder_guard
+        .as_ref()
+        .ok_or_else(|| "Embedder not loaded. Check models folder.".to_string())?;
+
+    let query_emb = embedder.embed(&text).map_err(|e| format!("embed: {e}"))?;
+
+    let mut best: std::collections::HashMap<Uuid, (f32, String)> = std::collections::HashMap::new();
+
     for p in &phrases {
-        let norm_phrase = healing_safety::normalize(&p.text);
-        let s = jaccard_score(&norm_text, &norm_phrase);
-        best.entry(p.protocol_id)
-            .and_modify(|(b, bp)| {
-                if s > *b {
-                    *b = s;
-                    *bp = p.text.clone();
+        let emb = if let Some(e) = &p.embedding {
+            e.clone()
+        } else {
+            match embedder.embed(&p.text) {
+                Ok(e) => {
+                    let _ = db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
+                    e
                 }
-            })
-            .or_insert((s, p.text.clone()));
+                Err(_) => continue,
+            }
+        };
+        let sim = healing_ai::cosine(&query_emb, &emb);
+        best.entry(p.protocol_id)
+            .and_modify(|(b, bp)| { if sim > *b { *b = sim; *bp = p.text.clone(); } })
+            .or_insert((sim, p.text.clone()));
+    }
+
+    for rec in &protocols {
+        if !phrases.iter().any(|p| p.protocol_id == rec.id) {
+            if let Ok(e) = embedder.embed(&rec.title) {
+                let sim = healing_ai::cosine(&query_emb, &e);
+                best.entry(rec.id)
+                    .and_modify(|(b, bp)| { if sim > *b { *b = sim; *bp = rec.title.clone(); } })
+                    .or_insert((sim, rec.title.clone()));
+            }
+        }
     }
 
     let mut ranked: Vec<(Uuid, f32)> = best.iter().map(|(id, (s, _))| (*id, *s)).collect();
     ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    ranked.truncate(5);
 
-    let top = ranked.first().copied();
-
-    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
-    let session = sessions
-        .get_mut(&sid)
-        .ok_or_else(|| "session not found".to_string())?;
-    session.client_texts.push(text);
-
-    let Some((pid, score)) = top else {
+    if ranked.is_empty() || ranked[0].1 < MIN_SIMILARITY {
+        let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+        let session = sessions
+            .get_mut(&sid)
+            .ok_or_else(|| "session not found".to_string())?;
+        session.client_texts.push(text);
         session.state = SessionState::NoMatch;
         return Ok(MessageResponse {
             kind: "no_match".into(),
@@ -439,39 +452,102 @@ pub fn send_message(
             summary: None,
             score: None,
         });
-    };
+    }
 
-    if score < MIN_SCORE {
-        session.state = SessionState::NoMatch;
-        return Ok(MessageResponse {
-            kind: "no_match".into(),
-            urgent_message: None,
-            region: None,
-            protocol_id: None,
-            title: None,
-            summary: None,
-            score: Some(score),
+    let chooser_guard = state.chooser.lock().map_err(|e| format!("lock: {e}"))?;
+    let chooser = chooser_guard
+        .as_ref()
+        .ok_or_else(|| "Chooser not loaded. Check models folder.".to_string())?;
+
+    let mut candidates = Vec::new();
+    let mut questions = Vec::new();
+    let mut q_count = 0;
+
+    for (i, (pid, _score)) in ranked.iter().enumerate() {
+        let p = protocols
+            .iter()
+            .find(|x| x.id == *pid)
+            .ok_or("protocol disappeared")?;
+        let alias = format!("p{}", i + 1);
+        for (j, (qid, qtext)) in p.questions.iter().enumerate() {
+            questions.push(Question {
+                alias: format!("q{}", q_count + j + 1),
+                question_id: *qid,
+                text: qtext.clone(),
+            });
+        }
+        q_count += p.questions.len();
+        candidates.push(Candidate {
+            alias,
+            protocol_id: *pid,
+            title: p.title.clone(),
+            summary: p.summary.clone(),
         });
     }
 
-    let p = protocols
-        .iter()
-        .find(|x| x.id == pid)
-        .ok_or_else(|| "protocol disappeared".to_string())?;
+    let decision = chooser
+        .choose(&text, &candidates, &questions)
+        .map_err(|e| format!("choose: {e}"))?;
 
-    session.state = SessionState::AwaitingConfirmation;
-    session.matched_protocol_id = Some(pid);
-    session.matched_protocol_title = Some(p.title.clone());
+    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+    let session = sessions
+        .get_mut(&sid)
+        .ok_or_else(|| "session not found".to_string())?;
+    session.client_texts.push(text);
 
-    Ok(MessageResponse {
-        kind: "match".into(),
-        urgent_message: None,
-        region: None,
-        protocol_id: Some(pid.to_string()),
-        title: Some(p.title.clone()),
-        summary: Some(p.summary.clone()),
-        score: Some(score),
-    })
+    match decision {
+        healing_ai::Decision::Match { protocol_id } => {
+            let p = protocols
+                .iter()
+                .find(|x| x.id == protocol_id)
+                .ok_or("protocol disappeared")?;
+            session.state = SessionState::AwaitingConfirmation;
+            session.matched_protocol_id = Some(protocol_id);
+            session.matched_protocol_title = Some(p.title.clone());
+            Ok(MessageResponse {
+                kind: "match".into(),
+                urgent_message: None,
+                region: None,
+                protocol_id: Some(protocol_id.to_string()),
+                title: Some(p.title.clone()),
+                summary: Some(p.summary.clone()),
+                score: None,
+            })
+        }
+        healing_ai::Decision::Ask {
+            protocol_id,
+            question_id: _,
+        } => {
+            let p = protocols
+                .iter()
+                .find(|x| x.id == protocol_id)
+                .ok_or("protocol disappeared")?;
+            session.state = SessionState::AwaitingConfirmation;
+            session.matched_protocol_id = Some(protocol_id);
+            session.matched_protocol_title = Some(p.title.clone());
+            Ok(MessageResponse {
+                kind: "match".into(),
+                urgent_message: None,
+                region: None,
+                protocol_id: Some(protocol_id.to_string()),
+                title: Some(p.title.clone()),
+                summary: Some(p.summary.clone()),
+                score: None,
+            })
+        }
+        healing_ai::Decision::None => {
+            session.state = SessionState::NoMatch;
+            Ok(MessageResponse {
+                kind: "no_match".into(),
+                urgent_message: None,
+                region: None,
+                protocol_id: None,
+                title: None,
+                summary: None,
+                score: None,
+            })
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -522,8 +598,8 @@ pub fn confirm_match(
     }
 
     let healer_id = session.healer_id;
-    let conn =
-        Connection::open(state.healer_content_db(healer_id)).map_err(|e| format!("open: {e}"))?;
+    let conn = Connection::open(state.healer_content_db(healer_id))
+        .map_err(|e| format!("open: {e}"))?;
     let bundle: ProtocolBundle = db::get_bundle(&conn, pid)
         .map_err(|e| format!("get: {e}"))?
         .ok_or_else(|| "protocol missing".to_string())?;
@@ -670,8 +746,8 @@ pub fn get_step(
         (s.healer_id, pid)
     };
 
-    let conn =
-        Connection::open(state.healer_content_db(healer_id)).map_err(|e| format!("open: {e}"))?;
+    let conn = Connection::open(state.healer_content_db(healer_id))
+        .map_err(|e| format!("open: {e}"))?;
     let steps = db::steps_for(&conn, protocol_id).map_err(|e| format!("steps: {e}"))?;
     let step = steps.get(index).ok_or_else(|| "no step".to_string())?;
 
@@ -781,7 +857,11 @@ pub fn complete_session(state: State<'_, ClientState>, session_id: String) -> Re
     Ok(())
 }
 
-fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> Result<(), String> {
+fn record_session_on_terminal(
+    state: &ClientState,
+    sid: Uuid,
+    outcome: &str,
+) -> Result<(), String> {
     let session = {
         let sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         sessions.get(&sid).cloned()
@@ -810,7 +890,7 @@ fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> 
             outcome,
         ],
     )
-    .map_err(|e| format!("insert session: {e}"))?;
+        .map_err(|e| format!("insert session: {e}"))?;
 
     state
         .sessions

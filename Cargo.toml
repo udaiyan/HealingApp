@@ -34,6 +34,7 @@ tauri = "2"
 tauri-build = "2"
 tauri-plugin-dialog = "2"
 argon2 = "0.5"
+llama-cpp-2 = "0.1"
 
 [profile.release]
 lto = "thin"

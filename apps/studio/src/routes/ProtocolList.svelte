@@ -106,9 +106,9 @@
 
   async function onRestore() {
     if (
-      !confirm(
-        "Restore will overwrite current data with the backup. Continue?",
-      )
+            !confirm(
+                    "Restore will overwrite current data with the backup. Continue?",
+            )
     ) {
       return;
     }
@@ -148,26 +148,26 @@
     <h1>Protocols</h1>
     <div class="actions">
       <button
-        class="ghost"
-        disabled={actionBusy}
-        onclick={onBackup}
-        title="Save a zip of everything in Studio's data folder"
+              class="ghost"
+              disabled={actionBusy}
+              onclick={onBackup}
+              title="Save a zip of everything in Studio's data folder"
       >
         Backup…
       </button>
       <button
-        class="ghost"
-        disabled={actionBusy}
-        onclick={onRestore}
-        title="Overwrite current data from a backup zip"
+              class="ghost"
+              disabled={actionBusy}
+              onclick={onRestore}
+              title="Overwrite current data from a backup zip"
       >
         Restore…
       </button>
       <button
-        class="publish"
-        disabled={actionBusy || !hasApproved}
-        onclick={onPublish}
-        title="Write a signed .healpack for clients to import"
+              class="publish"
+              disabled={actionBusy || !hasApproved}
+              onclick={onPublish}
+              title="Write a signed .healpack for clients to import"
       >
         Publish pack…
       </button>
@@ -201,16 +201,16 @@
             <div class="row-actions">
               {#if p.status === "draft"}
                 <button
-                  class="approve"
-                  disabled={busyId === p.id}
-                  onclick={() => onApprove(p.id)}
+                        class="approve"
+                        disabled={busyId === p.id}
+                        onclick={() => onApprove(p.id)}
                 >
                   Approve
                 </button>
               {:else if p.status === "approved"}
                 <button
-                  disabled={busyId === p.id}
-                  onclick={() => onRetire(p.id)}
+                        disabled={busyId === p.id}
+                        onclick={() => onRetire(p.id)}
                 >
                   Retire
                 </button>
@@ -229,14 +229,13 @@
     {#if tryOpen}
       <div class="try-body">
         <p class="hint">
-          Type a sentence a client might use. This is the phrase-only stub until
-          Phase 5 replaces it with the real chooser.
+          Type a sentence a client might use. The local embedding model will find the best match.
         </p>
         <div class="try-row">
           <input
-            bind:value={tryText}
-            placeholder="my head is pounding behind the eyes"
-            onkeydown={(e) => {
+                  bind:value={tryText}
+                  placeholder="my head is pounding behind the eyes"
+                  onkeydown={(e) => {
               if (e.key === "Enter") onTry();
             }}
           />
