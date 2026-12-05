@@ -29,7 +29,10 @@ pub fn run() {
                 std::path::PathBuf::from("../../models"),
                 std::path::PathBuf::from("../../../models"),
             ];
-            let models_dir = models_dirs.drain(..).find(|p| p.exists()).unwrap_or_else(|| data_dir.join("models"));
+            let models_dir = models_dirs
+                .drain(..)
+                .find(|p| p.exists())
+                .unwrap_or_else(|| data_dir.join("models"));
 
             let embedder_path = models_dir.join("Qwen3-Embedding-0.6B-Q8_0.gguf");
             let chooser_path = models_dir.join("gemma-4-12b-it-qat-q4_0.gguf");

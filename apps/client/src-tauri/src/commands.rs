@@ -15,7 +15,7 @@ use healing_core::types::ProtocolBundle;
 
 use crate::state::{ActiveSession, ClientState, ScreeningQuestionState, SessionState};
 
-const MIN_SIMILARITY: f32 = 0.45;
+const MIN_SIMILARITY: f32 = 0.15;
 
 // -- settings --------------------------------------------------------------
 
@@ -213,11 +213,21 @@ fn import_pack_inner(
 
     if let Ok(embedder_guard) = state.embedder.lock() {
         if let Some(embedder) = embedder_guard.as_ref() {
-            let phrases = db::approved_phrases(&conn, healer.id).map_err(|e| format!("phrases: {e}"))?;
+            let phrases =
+                db::approved_phrases(&conn, healer.id).map_err(|e| format!("phrases: {e}"))?;
             for p in &phrases {
-                if p.embedding.is_none() {
+                let needs_regen = p
+                    .embedding
+                    .as_ref()
+                    .is_none_or(|e| e.iter().all(|&v| v == 0.0));
+                if needs_regen {
                     if let Ok(emb) = embedder.embed(&p.text) {
-                        let _ = db::store_phrase_embedding(&conn, p.phrase_id, &emb, embedder.model_name());
+                        let _ = db::store_phrase_embedding(
+                            &conn,
+                            p.phrase_id,
+                            &emb,
+                            embedder.model_name(),
+                        );
                     }
                 }
             }
@@ -353,8 +363,12 @@ pub fn send_message(
 
     if let Some(hit) = healing_safety::check_and_classify(&text, &region_id) {
         let (msg, region) = match hit {
-            healing_safety::RedFlagHit::Emergency { message, region, .. } => (message, region),
-            healing_safety::RedFlagHit::Crisis { message, region, .. } => (message, region),
+            healing_safety::RedFlagHit::Emergency {
+                message, region, ..
+            } => (message, region),
+            healing_safety::RedFlagHit::Crisis {
+                message, region, ..
+            } => (message, region),
         };
         let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         let session = sessions
@@ -399,25 +413,42 @@ pub fn send_message(
         .as_ref()
         .ok_or_else(|| "Embedder not loaded. Check models folder.".to_string())?;
 
-    let query_emb = embedder.embed(&text).map_err(|e| format!("embed: {e}"))?;
+    // Apply Qwen3 instruction prefix for the query
+    let query_text = format!(
+        "Instruct: Given a sentence, retrieve the matching protocol.\nQuery: {}",
+        text
+    );
+    let query_emb = embedder
+        .embed(&query_text)
+        .map_err(|e| format!("embed: {e}"))?;
 
     let mut best: std::collections::HashMap<Uuid, (f32, String)> = std::collections::HashMap::new();
 
     for p in &phrases {
-        let emb = if let Some(e) = &p.embedding {
-            e.clone()
-        } else {
+        let needs_regen = p
+            .embedding
+            .as_ref()
+            .is_none_or(|e| e.iter().all(|&v| v == 0.0));
+        let emb = if needs_regen {
             match embedder.embed(&p.text) {
                 Ok(e) => {
-                    let _ = db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
+                    let _ =
+                        db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
                     e
                 }
                 Err(_) => continue,
             }
+        } else {
+            p.embedding.as_ref().unwrap().clone()
         };
         let sim = healing_ai::cosine(&query_emb, &emb);
         best.entry(p.protocol_id)
-            .and_modify(|(b, bp)| { if sim > *b { *b = sim; *bp = p.text.clone(); } })
+            .and_modify(|(b, bp)| {
+                if sim > *b {
+                    *b = sim;
+                    *bp = p.text.clone();
+                }
+            })
             .or_insert((sim, p.text.clone()));
     }
 
@@ -426,7 +457,12 @@ pub fn send_message(
             if let Ok(e) = embedder.embed(&rec.title) {
                 let sim = healing_ai::cosine(&query_emb, &e);
                 best.entry(rec.id)
-                    .and_modify(|(b, bp)| { if sim > *b { *b = sim; *bp = rec.title.clone(); } })
+                    .and_modify(|(b, bp)| {
+                        if sim > *b {
+                            *b = sim;
+                            *bp = rec.title.clone();
+                        }
+                    })
                     .or_insert((sim, rec.title.clone()));
             }
         }
@@ -598,8 +634,8 @@ pub fn confirm_match(
     }
 
     let healer_id = session.healer_id;
-    let conn = Connection::open(state.healer_content_db(healer_id))
-        .map_err(|e| format!("open: {e}"))?;
+    let conn =
+        Connection::open(state.healer_content_db(healer_id)).map_err(|e| format!("open: {e}"))?;
     let bundle: ProtocolBundle = db::get_bundle(&conn, pid)
         .map_err(|e| format!("get: {e}"))?
         .ok_or_else(|| "protocol missing".to_string())?;
@@ -746,8 +782,8 @@ pub fn get_step(
         (s.healer_id, pid)
     };
 
-    let conn = Connection::open(state.healer_content_db(healer_id))
-        .map_err(|e| format!("open: {e}"))?;
+    let conn =
+        Connection::open(state.healer_content_db(healer_id)).map_err(|e| format!("open: {e}"))?;
     let steps = db::steps_for(&conn, protocol_id).map_err(|e| format!("steps: {e}"))?;
     let step = steps.get(index).ok_or_else(|| "no step".to_string())?;
 
@@ -857,11 +893,7 @@ pub fn complete_session(state: State<'_, ClientState>, session_id: String) -> Re
     Ok(())
 }
 
-fn record_session_on_terminal(
-    state: &ClientState,
-    sid: Uuid,
-    outcome: &str,
-) -> Result<(), String> {
+fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> Result<(), String> {
     let session = {
         let sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         sessions.get(&sid).cloned()
@@ -890,7 +922,7 @@ fn record_session_on_terminal(
             outcome,
         ],
     )
-        .map_err(|e| format!("insert session: {e}"))?;
+    .map_err(|e| format!("insert session: {e}"))?;
 
     state
         .sessions

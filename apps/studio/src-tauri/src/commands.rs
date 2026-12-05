@@ -226,7 +226,10 @@ pub fn pick_media(
     let chosen = app
         .dialog()
         .file()
-        .add_filter("Images and video", &["jpg", "jpeg", "png", "webp", "mp4", "webm"])
+        .add_filter(
+            "Images and video",
+            &["jpg", "jpeg", "png", "webp", "mp4", "webm"],
+        )
         .blocking_pick_file();
     let Some(picked) = chosen else {
         return Ok(None);
@@ -363,7 +366,8 @@ pub fn save_draft(state: State<'_, StudioState>, input: SaveDraftInput) -> Resul
         if let Some(embedder) = embedder_guard.as_ref() {
             for phrase in &bundle.phrases {
                 if let Ok(emb) = embedder.embed(&phrase.text) {
-                    let _ = db::store_phrase_embedding(&conn, phrase.id, &emb, embedder.model_name());
+                    let _ =
+                        db::store_phrase_embedding(&conn, phrase.id, &emb, embedder.model_name());
                 }
             }
         }
@@ -386,8 +390,7 @@ pub fn approve_protocol(state: State<'_, StudioState>, id: String) -> Result<(),
     if bundle.steps.is_empty() {
         return Err("At least one step is required.".into());
     }
-    if bundle.protocol.stop_advice.trim().is_empty()
-        || bundle.protocol.see_doctor.trim().is_empty()
+    if bundle.protocol.stop_advice.trim().is_empty() || bundle.protocol.see_doctor.trim().is_empty()
     {
         return Err("Stop advice and 'when to see a doctor' are required.".into());
     }
@@ -452,25 +455,38 @@ pub fn try_match(
     let embedder_guard = state.embedder.lock().map_err(|e| format!("lock: {e}"))?;
     let embedder = embedder_guard
         .as_ref()
-        .ok_or("Embedder not loaded. Place qwen3-emb-0.6b.gguf in models folder.")?;
+        .ok_or("Embedder not loaded. Place Qwen3-Embedding-0.6B-Q8_0.gguf in models folder.")?;
 
-    let query_emb = embedder.embed(&text).map_err(|e| format!("embed: {e}"))?;
+    // Apply Qwen3 instruction prefix for the query
+    let query_text = format!(
+        "Instruct: Given a sentence, retrieve the matching protocol.\nQuery: {}",
+        text
+    );
+    let query_emb = embedder
+        .embed(&query_text)
+        .map_err(|e| format!("embed: {e}"))?;
     let mut best: HashMap<Uuid, (f32, String)> = HashMap::new();
 
-    // 1. Process existing phrases (and lazily embed them if missing)
+    // 1. Process existing phrases
     for p in &phrases {
-        let emb = if let Some(e) = &p.embedding {
-            e.clone()
-        } else {
+        let needs_regen = p
+            .embedding
+            .as_ref()
+            .is_none_or(|e| e.iter().all(|&v| v == 0.0));
+        let emb = if needs_regen {
             match embedder.embed(&p.text) {
                 Ok(e) => {
-                    let _ = db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
+                    let _ =
+                        db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
                     e
                 }
                 Err(_) => continue,
             }
+        } else {
+            p.embedding.as_ref().unwrap().clone()
         };
         let sim = healing_ai::cosine(&query_emb, &emb);
+        println!("Score for phrase '{}': {:.3}", p.text, sim);
         best.entry(p.protocol_id)
             .and_modify(|(b, bp)| {
                 if sim > *b {
@@ -486,6 +502,7 @@ pub fn try_match(
         if !phrases.iter().any(|p| p.protocol_id == rec.id) {
             if let Ok(e) = embedder.embed(&rec.title) {
                 let sim = healing_ai::cosine(&query_emb, &e);
+                println!("Score for title '{}': {:.3}", rec.title, sim);
                 best.entry(rec.id)
                     .and_modify(|(b, bp)| {
                         if sim > *b {
@@ -501,7 +518,7 @@ pub fn try_match(
     let mut rows: Vec<TryMatchRow> = Vec::new();
     for rec in protocols {
         if let Some((score, phrase)) = best.get(&rec.id) {
-            if *score > 0.3 {
+            if *score > 0.15 {
                 rows.push(TryMatchRow {
                     protocol_id: rec.id.to_string(),
                     title: rec.title,
@@ -596,8 +613,7 @@ pub fn publish_pack(
                 .map_err(|e| format!("read media: {e}"))?
         };
 
-        std::fs::create_dir_all(tmp.join("media"))
-            .map_err(|e| format!("mkdir media: {e}"))?;
+        std::fs::create_dir_all(tmp.join("media")).map_err(|e| format!("mkdir media: {e}"))?;
         for rel in &media_paths {
             if !is_safe_relative(rel) {
                 return Err(format!("unsafe media path in db: {rel}"));
@@ -622,13 +638,13 @@ pub fn publish_pack(
             &public_key,
             next_version,
         )
-            .map_err(|e| format!("export: {e}"))?;
+        .map_err(|e| format!("export: {e}"))?;
 
         conn.execute(
             "UPDATE healer SET pack_version = ?1 WHERE id = ?2",
             rusqlite::params![next_version, healer.id.to_string()],
         )
-            .map_err(|e| format!("update pack_version: {e}"))?;
+        .map_err(|e| format!("update pack_version: {e}"))?;
 
         Ok(PublishResponse {
             path: dest.display().to_string(),

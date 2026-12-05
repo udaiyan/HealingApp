@@ -21,7 +21,6 @@ impl LlamaEmbedder {
         let backend =
             LlamaBackend::init().map_err(|e| AiError::Unavailable(format!("backend init: {e}")))?;
 
-        // Embeddings are now configured on the context params, not model params
         let model_params = LlamaModelParams::default();
 
         let model = LlamaModel::load_from_file(&backend, path, &model_params)
@@ -37,7 +36,6 @@ impl Embedder for LlamaEmbedder {
     }
 
     fn embed(&self, text: &str) -> Result<Vec<f32>, AiError> {
-        // Enable embeddings via context params
         let ctx_params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(512))
             .with_embeddings(true);
@@ -49,8 +47,6 @@ impl Embedder for LlamaEmbedder {
 
         let vocab = self.model.vocab();
 
-        // Tokenization is now on LlamaVocab
-        // The boolean flags are (add_special, parse_special)
         let tokens = vocab.tokenize(text.as_bytes(), true, false);
 
         let mut batch = LlamaBatch::new(tokens.len(), 1);
@@ -64,10 +60,12 @@ impl Embedder for LlamaEmbedder {
         ctx.decode(&mut batch)
             .map_err(|e| AiError::Unavailable(format!("decode: {e}")))?;
 
+        // Use embeddings_seq_ith for the pooled sequence embedding
         let emb = ctx
-            .embeddings_ith(0)
+            .embeddings_seq_ith(0)
             .map_err(|e| AiError::Unavailable(format!("embeddings: {e}")))?;
 
+        println!("Emb len: {}", emb.len());
         Ok(emb.to_vec())
     }
 }
@@ -138,7 +136,6 @@ impl Chooser for LlamaChooser {
         ctx.decode(&mut batch)
             .map_err(|e| AiError::Unavailable(format!("decode: {e}")))?;
 
-        // Create grammar sampler
         let mut sampler = LlamaSampler::grammar(&self.model, &grammar_str, "root")
             .map_err(|e| AiError::Unavailable(format!("failed to create grammar sampler: {e}")))?;
 
@@ -148,13 +145,11 @@ impl Chooser for LlamaChooser {
         loop {
             let token = sampler.sample(&ctx, -1);
 
-            // Use vocab to check for end-of-generation
             if vocab.is_eog(token) {
                 break;
             }
 
             let mut piece = Vec::new();
-            // Use vocab to detokenize
             vocab.token_to_piece_into(token, &mut piece, false, None);
             output.push_str(&String::from_utf8_lossy(&piece));
 
