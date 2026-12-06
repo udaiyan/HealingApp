@@ -1051,9 +1051,11 @@ dependencies = [
 name = "eval-runner"
 version = "0.1.0"
 dependencies = [
+ "healing-ai",
  "healing-safety",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -1600,6 +1602,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",
+ "healing-safety",
  "hex",
  "proptest",
  "rand 0.8.8",
@@ -1618,6 +1621,7 @@ name = "healing-safety"
 version = "0.1.0"
 dependencies = [
  "healing-core",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

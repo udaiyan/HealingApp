@@ -11,12 +11,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Clippy
+
+      - name: Clippy (Strict)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
+
+      - name: Unit & Integration Tests
         run: cargo test --workspace
+
+      - name: AI Golden Dataset Evaluation
+        run: cargo run -p eval-runner -- evals/golden_set.jsonl
+
       - name: Dependency audit
         run: |
           cargo install cargo-audit --locked || true
