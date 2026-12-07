@@ -78,30 +78,39 @@ pub fn open_content(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
-/// Opens the session database without encryption. Used in Phase 4.
-/// Phase 6 switches to `open_session` with SQLCipher.
-pub fn open_session_plain(path: &Path) -> Result<Connection> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// Securely fetches or creates the SQLCipher key using the OS Keychain.
+fn get_or_create_session_key() -> Result<String> {
+    let entry = keyring::Entry::new("healing-app-client", "session-db-key")
+        .map_err(|e| CoreError::Crypto(format!("keyring init: {e}")))?;
+
+    match entry.get_password() {
+        Ok(key) => Ok(key),
+        Err(keyring::Error::NoEntry) => {
+            // Generate a new 32-byte hex key
+            let new_key = hex::encode(rand::random::<[u8; 32]>());
+            entry
+                .set_password(&new_key)
+                .map_err(|e| CoreError::Crypto(format!("keyring save: {e}")))?;
+            Ok(new_key)
+        }
+        Err(e) => Err(CoreError::Crypto(format!("keyring read: {e}"))),
     }
-    let conn = Connection::open(path)?;
-    migrate(&conn, SESSION_MIGRATIONS)?;
-    Ok(conn)
 }
 
-/// Opens the encrypted session database. `key_hex` is 64 hex characters.
-pub fn open_session(path: &Path, key_hex: &str) -> Result<Connection> {
+/// Opens the encrypted session database using SQLCipher.
+pub fn open_session(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if key_hex.len() != 64 || hex::decode(key_hex).is_err() {
-        return Err(CoreError::Crypto(
-            "session key must be 32 bytes of hex".into(),
-        ));
-    }
+
+    let key_hex = get_or_create_session_key()?;
+
     let conn = Connection::open(path)?;
     conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", key_hex))?;
+
+    // Forces the key to be checked before any other statement.
     let _: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+
     migrate(&conn, SESSION_MIGRATIONS)?;
     Ok(conn)
 }

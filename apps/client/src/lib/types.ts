@@ -3,6 +3,8 @@ export interface SettingsResponse {
     terms_accepted: boolean;
     active_healer_id: string | null;
     has_healers: boolean;
+    embedder_path: string | null;
+    chooser_path: string | null;
 }
 
 export interface HealerInfo {

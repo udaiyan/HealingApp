@@ -7,6 +7,8 @@ pub struct Settings {
     pub region_id: String,
     pub terms_accepted: bool,
     pub active_healer_id: Option<String>,
+    pub embedder_path: Option<String>,
+    pub chooser_path: Option<String>,
 }
 
 impl Default for Settings {
@@ -15,6 +17,8 @@ impl Default for Settings {
             region_id: "uk".into(),
             terms_accepted: false,
             active_healer_id: None,
+            embedder_path: None,
+            chooser_path: None,
         }
     }
 }

@@ -24,6 +24,14 @@ export async function setRegion(regionId: string): Promise<void> {
     return invoke("set_region", { regionId });
 }
 
+export async function setModelPaths(embedderPath: string, chooserPath: string): Promise<void> {
+    return invoke("set_model_paths", { embedderPath, chooserPath });
+}
+
+export async function pickModelFile(): Promise<string | null> {
+    return invoke("pick_model_file");
+}
+
 export async function listHealers(): Promise<HealerInfo[]> {
     return invoke("list_healers");
 }

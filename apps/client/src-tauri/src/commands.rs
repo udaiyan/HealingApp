@@ -25,6 +25,8 @@ pub struct SettingsResponse {
     pub terms_accepted: bool,
     pub active_healer_id: Option<String>,
     pub has_healers: bool,
+    pub embedder_path: Option<String>,
+    pub chooser_path: Option<String>,
 }
 
 #[tauri::command]
@@ -36,6 +38,8 @@ pub fn get_settings(state: State<'_, ClientState>) -> Result<SettingsResponse, S
         terms_accepted: s.terms_accepted,
         active_healer_id: s.active_healer_id.clone(),
         has_healers: !healers.is_empty(),
+        embedder_path: s.embedder_path.clone(),
+        chooser_path: s.chooser_path.clone(),
     })
 }
 
@@ -54,6 +58,33 @@ pub fn set_region(state: State<'_, ClientState>, region_id: String) -> Result<()
     s.region_id = region_id;
     s.save(&state.data_dir).map_err(|e| format!("save: {e}"))?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_model_paths(
+    state: State<'_, ClientState>,
+    embedder_path: String,
+    chooser_path: String,
+) -> Result<(), String> {
+    let mut s = state.settings.lock().map_err(|e| format!("lock: {e}"))?;
+    s.embedder_path = Some(embedder_path);
+    s.chooser_path = Some(chooser_path);
+    s.save(&state.data_dir).map_err(|e| format!("save: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pick_model_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("GGUF Model", &["gguf"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = picked.as_path().ok_or_else(|| "bad path".to_string())?;
+    Ok(Some(path.display().to_string()))
 }
 
 // -- healers ---------------------------------------------------------------
@@ -413,7 +444,6 @@ pub fn send_message(
         .as_ref()
         .ok_or_else(|| "Embedder not loaded. Check models folder.".to_string())?;
 
-    // Apply Qwen3 instruction prefix for the query
     let query_text = format!(
         "Instruct: Given a sentence, retrieve the matching protocol.\nQuery: {}",
         text
@@ -902,8 +932,7 @@ fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> 
         return Ok(());
     };
 
-    let conn =
-        db::open_session_plain(&state.session_db()).map_err(|e| format!("session db: {e}"))?;
+    let conn = db::open_session(&state.session_db()).map_err(|e| format!("session db: {e}"))?;
     let ended_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     conn.execute(
         "INSERT OR REPLACE INTO session (id, started_at, ended_at, healer_id, healer_name,
@@ -951,7 +980,7 @@ pub fn list_history(state: State<'_, ClientState>) -> Result<Vec<HistoryRow>, St
     if !db_path.exists() {
         return Ok(Vec::new());
     }
-    let conn = Connection::open(&db_path).map_err(|e| format!("open: {e}"))?;
+    let conn = db::open_session(&db_path).map_err(|e| format!("open: {e}"))?;
     let mut stmt = conn
         .prepare(
             "SELECT id, started_at, ended_at, healer_name, protocol_title, outcome, client_text
@@ -1042,7 +1071,7 @@ fn csv_row(cells: &[&str]) -> String {
 pub fn delete_history(state: State<'_, ClientState>) -> Result<(), String> {
     let db_path = state.session_db();
     if db_path.exists() {
-        let conn = Connection::open(&db_path).map_err(|e| format!("open: {e}"))?;
+        let conn = db::open_session(&db_path).map_err(|e| format!("open: {e}"))?;
         conn.execute("DELETE FROM session", [])
             .map_err(|e| format!("delete: {e}"))?;
     }
