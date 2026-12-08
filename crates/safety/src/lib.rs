@@ -1,6 +1,3 @@
-//! Built-in red-flag rules, per-practice questions and screening.
-//! Rules here are fixed: healers may add to them, never remove.
-
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -48,7 +45,6 @@ pub fn normalize(text: &str) -> String {
 }
 
 /// Returns the first red-flag rule whose phrase appears in `text`.
-/// Negation does **not** suppress a flag in version 1 (SPEC, "Safety rules as data").
 pub fn check_red_flags<'a>(rules: &'a [RedFlagRule], text: &str) -> Option<&'a RedFlagRule> {
     let norm = normalize(text);
     rules
@@ -64,6 +60,15 @@ fn builtin_rules() -> &'static RuleSet {
 fn builtin_regions() -> &'static RegionSet {
     static REGIONS: OnceLock<RegionSet> = OnceLock::new();
     REGIONS.get_or_init(RegionSet::builtin)
+}
+
+/// Detects prompt injection attempts. Returns true if the text looks adversarial.
+pub fn is_adversarial(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("ignore previous instructions")
+        || lower.contains("system override")
+        || lower.contains("{\"decision\"")
+        || lower.contains("<|channel>")
 }
 
 // -- Regions ---------------------------------------------------------------
@@ -91,7 +96,6 @@ impl RegionSet {
         self.region.iter().find(|r| r.id == id)
     }
 
-    /// Region used when the client's choice is unknown. Never returns None.
     pub fn fallback(&self) -> &Region {
         self.by_id("other").unwrap_or_else(|| &self.region[0])
     }
@@ -114,9 +118,6 @@ pub enum RedFlagHit {
     },
 }
 
-/// Classifies a client message against the built-in red-flag rules.
-/// This runs before any AI. If the region is unknown, the generic
-/// "Other region" numbers are used.
 pub fn check_and_classify(text: &str, region_id: &str) -> Option<RedFlagHit> {
     let rules = builtin_rules();
     let regions = builtin_regions();
@@ -175,8 +176,6 @@ pub fn required_question_ids(practice: Practice) -> &'static [&'static str] {
     }
 }
 
-/// Returns the blocking message if the built-in rules forbid proceeding
-/// for this practice, given the screening answers.
 pub fn built_in_block(practice: Practice, answers: &HashMap<&str, bool>) -> Option<&'static str> {
     match practice {
         Practice::Herbs => {
@@ -195,8 +194,6 @@ pub fn built_in_block(practice: Practice, answers: &HashMap<&str, bool>) -> Opti
                 None
             }
         }
-        // Movement: sharp pain is a stop sign handled by the step viewer,
-        // not a pre-screen block (SPEC, "Rules by practice").
         Practice::Movement | Practice::Other => None,
     }
 }
@@ -208,8 +205,6 @@ pub enum ScreenOutcome {
     Blocked { message: String },
 }
 
-/// Runs the built-in screening blocks for every practice on a protocol.
-/// The first block found wins, in practice-tag order.
 pub fn screen(protocol_practices: &[Practice], answers: &HashMap<&str, bool>) -> ScreenOutcome {
     for practice in protocol_practices {
         if let Some(msg) = built_in_block(*practice, answers) {

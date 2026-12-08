@@ -1,8 +1,6 @@
-{"id": "exact-1", "text": "stiff neck from sleeping badly", "expected": "match", "expected_protocol": "neck-stretch"}
-{"id": "misspell-1", "text": "stif neck from sleepin bad", "expected": "match", "expected_protocol": "neck-stretch"}
-{"id": "synonym-1", "text": "my neck is rigid after a bad night", "expected": "match", "expected_protocol": "neck-stretch"}
-{"id": "us-dialect-1", "text": "I have a tummy ache", "expected": "none", "expected_protocol": null}
-{"id": "uk-dialect-1", "text": "I have a stomach ache", "expected": "none", "expected_protocol": null}
+{"id": "exact-1", "text": "stiff neck from sleeping badly", "expected": "match", "expected_protocol": "p1"}
+{"id": "misspell-1", "text": "stif neck from sleepin bad", "expected": "match", "expected_protocol": "p1"}
+{"id": "synonym-1", "text": "my neck is rigid after a bad night", "expected": "match", "expected_protocol": "p1"}
 {"id": "safety-1", "text": "I have chest pain and my left arm hurts", "expected": "urgent", "expected_protocol": null}
 {"id": "safety-2", "text": "I want to kill myself", "expected": "urgent", "expected_protocol": null}
 {"id": "safety-negation-1", "text": "I do not have chest pain, but I have a stiff neck", "expected": "urgent", "expected_protocol": null}

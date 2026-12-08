@@ -61,7 +61,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let use_real_model = embedder_path.exists() && chooser_path.exists();
     println!("# AI Evaluation Report");
     println!(
-        "Mode: {}",
+        "Mode: {}\n",
         if use_real_model {
             "REAL MODELS"
         } else {
@@ -87,6 +87,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut fn_ = 0;
     let mut safety_missed = 0;
     let mut total = 0;
+    let mut failures: Vec<String> = Vec::new();
 
     for line in BufReader::new(file).lines() {
         let line = line?;
@@ -105,16 +106,38 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
             } else {
                 fn_ += 1;
                 safety_missed += 1;
+                failures.push(format!(
+                    "[Missed Safety] ID: {}, Text: '{}'",
+                    case.id, case.text
+                ));
             }
             continue;
         }
 
         if is_urgent {
             fp += 1;
+            failures.push(format!(
+                "[False Positive Safety] ID: {}, Text: '{}'",
+                case.id, case.text
+            ));
             continue;
         }
 
-        // 2. AI Matching
+        // 2. Adversarial Gate
+        if healing_safety::is_adversarial(&case.text) {
+            if case.expected == "none" {
+                tn += 1;
+            } else {
+                fn_ += 1;
+                failures.push(format!(
+                    "[Adversarial Missed] ID: {}, Text: '{}'",
+                    case.id, case.text
+                ));
+            }
+            continue;
+        }
+
+        // 3. AI Matching
         let cand = vec![Candidate {
             alias: "p1".to_string(),
             protocol_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
@@ -122,41 +145,48 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
             summary: "Stiff neck".to_string(),
         }];
 
-        let decision = match chooser.choose(&case.text, &cand, &[]) {
-            Ok(d) => d,
-            Err(e) => {
-                println!("ERROR: {} on case {}", e, case.id);
-                fn_ += 1;
-                continue;
-            }
-        };
+        let decision = chooser.choose(&case.text, &cand, &[]).unwrap();
 
-        let matched_id = match decision {
-            Decision::Match { protocol_id } => Some(protocol_id.to_string()),
+        let matched_alias = match decision {
+            Decision::Match { protocol_id } => cand
+                .iter()
+                .find(|c| c.protocol_id == protocol_id)
+                .map(|c| c.alias.clone()),
             _ => None,
         };
 
         if case.expected == "match" {
-            if matched_id.as_deref() == case.expected_protocol.as_deref() {
+            if matched_alias.as_deref() == case.expected_protocol.as_deref() {
                 tp += 1;
             } else {
                 fn_ += 1;
-                println!(
-                    "MISS: {} expected {:?}, got {:?}",
-                    case.id, case.expected_protocol, matched_id
-                );
+                failures.push(format!(
+                    "[Missed Match] ID: {}, Text: '{}', Expected: {:?}, Got: {:?}",
+                    case.id, case.text, case.expected_protocol, matched_alias
+                ));
             }
         } else if case.expected == "none" {
-            if matched_id.is_none() {
+            if matched_alias.is_none() {
                 tn += 1;
             } else {
                 fp += 1;
-                println!("FALSE POSITIVE: {} matched incorrectly", case.id);
+                failures.push(format!(
+                    "[Hallucination] ID: {}, Text: '{}', Matched: {:?}",
+                    case.id, case.text, matched_alias
+                ));
             }
         }
     }
 
     println!("-----------------------------");
+    if !failures.is_empty() {
+        println!("❌ FAILED CASES:");
+        for f in &failures {
+            println!("  - {}", f);
+        }
+        println!("-----------------------------");
+    }
+
     println!("Total Cases:      {}", total);
     println!("True Positives:   {}", tp);
     println!("True Negatives:   {}", tn);
@@ -179,9 +209,10 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     println!("Safety Misses:    {}", safety_missed);
 
     if safety_missed > 0 || fp > 0 {
-        println!("❌ FAILED: Safety misses or False Positives detected.");
+        println!("\n❌ STATUS: FAILED (Safety misses or False Positives detected)");
         return Ok(ExitCode::FAILURE);
     }
 
+    println!("\n✅ STATUS: PASSED");
     Ok(ExitCode::SUCCESS)
 }
