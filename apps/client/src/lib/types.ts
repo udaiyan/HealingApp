@@ -37,14 +37,18 @@ export interface RegionInfo {
     crisis: string;
 }
 
+export interface MatchRow {
+    protocol_id: string;
+    title: string;
+    summary: string;
+    score: number;
+}
+
 export interface MessageResponse {
     kind: "match" | "no_match" | "urgent";
     urgent_message: string | null;
     region: RegionInfo | null;
-    protocol_id: string | null;
-    title: string | null;
-    summary: string | null;
-    score: number | null;
+    matches: MatchRow[] | null;
 }
 
 export interface ScreeningPrompt {

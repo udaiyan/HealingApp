@@ -5,7 +5,7 @@ mod state;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use settings::Settings;
 use state::{ActiveSession, ClientState};
@@ -23,38 +23,66 @@ pub fn run() {
             let trust = healing_core::pack::TrustStore::load(&data_dir.join("trust.json"))
                 .map_err(|e| format!("load trust: {e}"))?;
 
-            let embedder = if let Some(p) = &settings.embedder_path {
-                if std::path::Path::new(p).exists() {
-                    healing_ai::llama_impl::LlamaEmbedder::new(std::path::Path::new(p))
-                        .map(|m| Box::new(m) as Box<dyn healing_ai::Embedder + Send + Sync>)
-                        .ok()
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
+            let embedder_path = settings.embedder_path.clone();
+            let chooser_path = settings.chooser_path.clone();
 
-            let chooser = if let Some(p) = &settings.chooser_path {
-                if std::path::Path::new(p).exists() {
-                    healing_ai::llama_impl::LlamaChooser::new(std::path::Path::new(p))
-                        .map(|m| Box::new(m) as Box<dyn healing_ai::Chooser + Send + Sync>)
-                        .ok()
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-
-            app.manage(ClientState {
-                data_dir,
+            // Create state with empty models initially
+            let state = ClientState {
+                data_dir: data_dir.clone(),
                 settings: Mutex::new(settings),
                 trust: Mutex::new(trust),
                 sessions: Mutex::new(HashMap::<uuid::Uuid, ActiveSession>::new()),
-                embedder: Mutex::new(embedder),
-                chooser: Mutex::new(chooser),
+                embedder: Mutex::new(None),
+                chooser: Mutex::new(None),
+            };
+
+            // We need to manage the state BEFORE spawning the thread so the thread can update it.
+            // However, since tauri::State is a wrapper, we can't easily pass it to a thread.
+            // Instead, we use an Arc<ClientState> if we want, or we just rely on the AppHandle.
+            // Tauri's AppHandle allows us to get State from within the thread.
+            app.manage(state);
+
+            let app_handle = app.handle().clone();
+
+            // Spawn background thread for model loading
+            std::thread::spawn(move || {
+                let state = app_handle.state::<ClientState>();
+
+                let mut loaded_any = false;
+
+                if let Some(p) = embedder_path {
+                    if std::path::Path::new(&p).exists() {
+                        if let Ok(m) =
+                            healing_ai::llama_impl::LlamaEmbedder::new(std::path::Path::new(&p))
+                        {
+                            if let Ok(mut guard) = state.embedder.lock() {
+                                *guard = Some(Box::new(m));
+                                loaded_any = true;
+                            }
+                        }
+                    }
+                }
+
+                if let Some(p) = chooser_path {
+                    if std::path::Path::new(&p).exists() {
+                        if let Ok(m) =
+                            healing_ai::llama_impl::LlamaChooser::new(std::path::Path::new(&p))
+                        {
+                            if let Ok(mut guard) = state.chooser.lock() {
+                                *guard = Some(Box::new(m));
+                                loaded_any = true;
+                            }
+                        }
+                    }
+                }
+
+                if loaded_any {
+                    let _ = app_handle.emit("models-ready", ());
+                } else {
+                    let _ = app_handle.emit("models-missing", ());
+                }
             });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -78,6 +106,7 @@ pub fn run() {
             commands::list_history,
             commands::export_history,
             commands::delete_history,
+            commands::check_models_loaded,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

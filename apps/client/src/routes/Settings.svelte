@@ -15,16 +15,13 @@
             const s = await getSettings();
             embedderPath = s.embedder_path;
             chooserPath = s.chooser_path;
-        } catch (e) {
-            error = String(e);
-        }
+        } catch (e) { error = String(e); }
     });
 
     async function pickEmbedder() {
         const p = await pickModelFile();
         if (p) embedderPath = p;
     }
-
     async function pickChooser() {
         const p = await pickModelFile();
         if (p) chooserPath = p;
@@ -32,24 +29,18 @@
 
     async function save() {
         if (!embedderPath || !chooserPath) return;
-        busy = true;
-        error = null;
-        success = null;
+        busy = true; error = null; success = null;
         try {
             await setModelPaths(embedderPath, chooserPath);
             success = "Models updated. Please restart the app to apply.";
-        } catch (e) {
-            error = String(e);
-        } finally {
-            busy = false;
-        }
+        } catch (e) { error = String(e); } finally { busy = false; }
     }
 </script>
 
 <div class="page">
     <header>
         <h1>Settings</h1>
-        <button onclick={onBack} disabled={busy}>Back</button>
+        <button class="secondary" onclick={onBack} disabled={busy}>Back</button>
     </header>
 
     <div class="card">
@@ -60,7 +51,7 @@
             <label>Embedder (Qwen3)</label>
             <div class="row">
                 <input type="text" value={embedderPath || "Not selected"} disabled />
-                <button onclick={pickEmbedder} disabled={busy}>Browse…</button>
+                <button class="secondary" onclick={pickEmbedder} disabled={busy}>Browse…</button>
             </div>
         </div>
 
@@ -68,61 +59,35 @@
             <label>Chooser (Gemma)</label>
             <div class="row">
                 <input type="text" value={chooserPath || "Not selected"} disabled />
-                <button onclick={pickChooser} disabled={busy}>Browse…</button>
+                <button class="secondary" onclick={pickChooser} disabled={busy}>Browse…</button>
             </div>
         </div>
 
         {#if error}<p class="error">{error}</p>{/if}
         {#if success}<p class="success">{success}</p>{/if}
 
-        <button
-                class="primary"
-                onclick={save}
-                disabled={busy || !embedderPath || !chooserPath}
-        >
+        <button class="primary" onclick={save} disabled={busy || !embedderPath || !chooserPath}>
             {busy ? "Saving…" : "Save Settings"}
         </button>
     </div>
 </div>
 
 <style>
-    .page {
-        max-width: 44rem;
-        margin: 0 auto;
-        padding: 2rem 1.5rem;
-    }
-    header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 1.5rem;
-    }
-    h1 { margin: 0; }
-    h2 { font-size: 1.1rem; margin-top: 0; }
-    .card {
-        background: white;
-        padding: 1.5rem;
-        border-radius: 8px;
-        border: 1px solid #e2e2e2;
-    }
+    .page { max-width: 44rem; margin: 0 auto; padding: 2rem 1.5rem; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: 1.6rem; color: #2d3748; font-weight: 700; letter-spacing: -0.02em; }
+    h2 { font-size: 1.1rem; margin-top: 0; color: #2d3748; }
+    .card { background: white; padding: 2rem; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 20px rgba(0,0,0,0.02); }
     .hint { color: #718096; font-size: 0.9rem; margin-bottom: 1.5rem; }
     .field { margin-bottom: 1.5rem; }
-    label { display: block; font-weight: 600; margin-bottom: 0.5rem; font-size: 0.9rem; }
-    .row { display: flex; gap: 0.5rem; }
-    .row input {
-        flex: 1; padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px;
-        background: #f7fafc; font-size: 0.85rem; color: #4a5568;
-    }
-    .row button {
-        padding: 0.5rem 1rem; background: white; border: 1px solid #cbd5e0;
-        border-radius: 4px; cursor: pointer;
-    }
-    button.primary {
-        width: 100%; padding: 0.8rem; background: #2b6cb0; color: white;
-        border: none; border-radius: 4px; cursor: pointer; font-size: 1rem;
-        margin-top: 1rem;
-    }
+    label { display: block; font-weight: 600; margin-bottom: 0.5rem; font-size: 0.9rem; color: #4a5568; }
+    .row { display: flex; gap: 0.75rem; }
+    .row input { flex: 1; padding: 0.6rem; border: 1px solid #cbd5e0; border-radius: 6px; background: #f7fafc; font-size: 0.85rem; color: #4a5568; }
+    button.secondary { padding: 0.5rem 1rem; background: white; border: 1px solid #cbd5e0; border-radius: 6px; cursor: pointer; color: #4a5568; }
+    button.secondary:hover:not(:disabled) { background: #f7fafc; }
+    button.primary { width: 100%; padding: 0.8rem; background: #3b826f; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem; font-weight: 600; margin-top: 1rem; }
+    button.primary:hover:not(:disabled) { background: #2f6b5b; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .error { color: #c53030; font-size: 0.9rem; }
-    .success { color: #2f855a; font-size: 0.9rem; }
+    .error { color: #c53030; font-size: 0.9rem; margin-bottom: 1rem; }
+    .success { color: #2f855a; font-size: 0.9rem; margin-bottom: 1rem; }
 </style>

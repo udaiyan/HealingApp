@@ -32,10 +32,10 @@
       <label>
         Studio password
         <input
-          type="password"
-          bind:value={password}
-          disabled={busy}
-          autocomplete="current-password"
+                type="password"
+                bind:value={password}
+                disabled={busy}
+                autocomplete="current-password"
         />
       </label>
       {#if error}<p class="error">{error}</p>{/if}
@@ -60,60 +60,68 @@
   }
   .card {
     background: #fff;
-    padding: 2rem;
-    border-radius: 8px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+    padding: 2.5rem;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
     max-width: 28rem;
     width: 100%;
   }
   h1 {
     margin: 0 0 1rem;
-    font-size: 1.5rem;
+    font-size: 1.8rem;
+    color: #2d3748;
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
   .notice {
-    background: #fff8e6;
-    border: 1px solid #f0d878;
-    padding: 0.75rem;
-    border-radius: 4px;
-    font-size: 0.85rem;
+    background: #fff5f5;
+    border-left: 4px solid #fc8181;
+    padding: 1rem;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    color: #742a2a;
     margin: 0 0 1.5rem;
   }
   label {
     display: block;
     margin-bottom: 1rem;
     font-size: 0.9rem;
+    font-weight: 600;
+    color: #4a5568;
   }
   input {
     width: 100%;
-    padding: 0.5rem;
-    border: 1px solid #ccc;
-    border-radius: 4px;
+    padding: 0.75rem;
+    border: 1px solid #cbd5e0;
+    border-radius: 8px;
     font-size: 1rem;
-    margin-top: 0.35rem;
+    margin-top: 0.5rem;
     box-sizing: border-box;
+    outline: none;
   }
+  input:focus { border-color: #3b826f; }
   button {
     width: 100%;
-    padding: 0.7rem;
+    padding: 0.8rem;
     font-size: 1rem;
-    background: #2b6cb0;
+    font-weight: 600;
+    background: #3b826f;
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: 8px;
     cursor: pointer;
+    transition: background 0.2s;
   }
-  button:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
+  button:hover:not(:disabled) { background: #2f6b5b; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   .error {
     color: #c53030;
     font-size: 0.85rem;
     margin: 0 0 1rem;
   }
   .hint {
-    font-size: 0.8rem;
-    color: #666;
-    margin: 1rem 0 0;
+    font-size: 0.85rem;
+    color: #718096;
+    margin: 1.5rem 0 0;
   }
 </style>

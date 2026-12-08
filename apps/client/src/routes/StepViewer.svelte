@@ -62,10 +62,7 @@
         }
     }
 
-    onMount(() => {
-        loadStep(0);
-    });
-
+    onMount(() => { loadStep(0); });
     onDestroy(() => stopTimer());
 
     async function onNext() {
@@ -78,9 +75,7 @@
     }
 
     async function onBack() {
-        if (index > 0) {
-            await loadStep(index - 1);
-        }
+        if (index > 0) await loadStep(index - 1);
     }
 
     async function onStop() {
@@ -128,12 +123,8 @@
                         <video controls>
                             <source src={convertFileSrc(m.abs_path)} type={m.mime} />
                         </video>
-                    {:else}
-                        <p class="muted">Unsupported media type: {m.mime}</p>
                     {/if}
-                    {#if m.caption}
-                        <figcaption>{m.caption}</figcaption>
-                    {/if}
+                    {#if m.caption}<figcaption>{m.caption}</figcaption>{/if}
                 </figure>
             {/each}
 
@@ -146,7 +137,7 @@
         </div>
 
         <div class="controls">
-            <button onclick={onBack} disabled={index === 0}>Back</button>
+            <button class="secondary" onclick={onBack} disabled={index === 0}>Back</button>
             <button class="danger" onclick={onStop}>Stop, I feel worse</button>
             <button class="primary" onclick={onNext}>
                 {index + 1 >= step.total ? "Finish" : "Next"}
@@ -156,115 +147,42 @@
 </div>
 
 <style>
-    .viewer {
-        max-width: 46rem;
-        margin: 0 auto;
-        padding: 1.5rem;
-    }
+    .viewer { max-width: 46rem; margin: 0 auto; padding: 1.5rem; }
     .header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 1.5rem;
-        padding-bottom: 0.75rem;
-        border-bottom: 1px solid #e2e2e2;
+        display: flex; justify-content: space-between; align-items: center;
+        margin-bottom: 1.5rem; padding-bottom: 0.75rem; border-bottom: 1px solid #e2e8f0;
     }
-    .crumb {
-        font-weight: 600;
-        color: #2d3748;
-    }
-    .progress {
-        font-size: 0.85rem;
-        color: #718096;
-    }
+    .crumb { font-weight: 600; color: #2d3748; font-size: 1.1rem; }
+    .progress { font-size: 0.85rem; color: #718096; }
     .body {
-        background: white;
-        padding: 2rem;
-        border-radius: 10px;
-        border: 1px solid #e2e2e2;
-        margin-bottom: 1.5rem;
-        min-height: 20rem;
+        background: white; padding: 2.5rem; border-radius: 16px;
+        border: 1px solid #e2e8f0; margin-bottom: 1.5rem; min-height: 20rem;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.02);
     }
-    .instruction {
-        font-size: 1.4rem;
-        line-height: 1.5;
-        margin-bottom: 1.5rem;
-    }
+    .instruction { font-size: 1.5rem; line-height: 1.5; margin-bottom: 1.5rem; color: #2d3748; }
     .caution {
-        background: #fff8e6;
-        border-left: 4px solid #f0d878;
-        padding: 0.75rem 1rem;
-        border-radius: 4px;
-        margin-bottom: 1rem;
-        font-size: 0.95rem;
+        background: #fffff0; border-left: 4px solid #f6e05e; padding: 1rem;
+        border-radius: 6px; margin-bottom: 1rem; font-size: 0.95rem; color: #744210;
     }
-    .media {
-        margin: 1rem 0;
-        text-align: center;
+    .media { margin: 1.5rem 0; text-align: center; }
+    .media img, .media video { max-width: 100%; max-height: 24rem; border-radius: 12px; }
+    .media figcaption { font-size: 0.85rem; color: #718096; margin-top: 0.5rem; }
+    .timer { margin-top: 2rem; display: flex; align-items: baseline; gap: 0.75rem; }
+    .timer-label { color: #718096; font-size: 0.9rem; }
+    .timer-value { font-size: 2.5rem; font-weight: 700; color: #3b826f; font-variant-numeric: tabular-nums; }
+    .controls { display: flex; gap: 1rem; justify-content: space-between; }
+
+    button {
+        padding: 0.8rem 1.5rem; border-radius: 8px; font-weight: 600;
+        cursor: pointer; font-size: 1rem; transition: all 0.2s;
     }
-    .media img,
-    .media video {
-        max-width: 100%;
-        max-height: 24rem;
-        border-radius: 8px;
-    }
-    .media figcaption {
-        font-size: 0.85rem;
-        color: #718096;
-        margin-top: 0.5rem;
-    }
-    .timer {
-        margin-top: 1.5rem;
-        display: flex;
-        align-items: baseline;
-        gap: 0.75rem;
-    }
-    .timer-label {
-        color: #718096;
-        font-size: 0.9rem;
-    }
-    .timer-value {
-        font-size: 2rem;
-        font-weight: 600;
-        color: #2b6cb0;
-        font-variant-numeric: tabular-nums;
-    }
-    .controls {
-        display: flex;
-        gap: 0.75rem;
-        justify-content: space-between;
-    }
-    .controls button {
-        padding: 0.8rem 1.5rem;
-        border: 1px solid #cbd5e0;
-        background: white;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 1rem;
-    }
-    .controls button.primary {
-        background: #2b6cb0;
-        color: white;
-        border-color: #2b6cb0;
-        flex: 1;
-    }
-    .controls button.danger {
-        background: #fff5f5;
-        border-color: #fc8181;
-        color: #c53030;
-    }
-    .controls button:disabled {
-        opacity: 0.4;
-        cursor: not-allowed;
-    }
-    .muted {
-        color: #718096;
-    }
-    .error {
-        color: #c53030;
-        background: #fff5f5;
-        padding: 1rem;
-        border-radius: 6px;
-        border: 1px solid #fc8181;
-    }
+    button.primary { background: #3b826f; color: white; border: 1px solid #3b826f; flex: 1; }
+    button.primary:hover:not(:disabled) { background: #2f6b5b; }
+    button.secondary { background: white; color: #4a5568; border: 1px solid #cbd5e0; }
+    button.secondary:hover:not(:disabled) { background: #f7fafc; }
+    button.danger { background: #fff5f5; border: 1px solid #fc8181; color: #c53030; }
+    button.danger:hover:not(:disabled) { background: #fed7d7; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .muted { color: #718096; }
+    .error { color: #c53030; background: #fff5f5; padding: 1rem; border-radius: 8px; border: 1px solid #fc8181; }
 </style>

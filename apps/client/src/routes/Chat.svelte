@@ -7,7 +7,7 @@
         sendMessage,
         startSession,
     } from "../lib/tauri";
-    import type { HealerInfo, RegionInfo } from "../lib/types";
+    import type { HealerInfo, MatchRow, RegionInfo } from "../lib/types";
     import StepViewer from "./StepViewer.svelte";
 
     let { healer }: { healer: HealerInfo } = $props();
@@ -19,10 +19,7 @@
         | {
         kind: "match";
         lastUserText: string;
-        protocolId: string;
-        title: string;
-        summary: string;
-        score: number;
+        matches: MatchRow[];
     }
         | {
         kind: "screening";
@@ -78,14 +75,11 @@
                 };
             } else if (res.kind === "no_match") {
                 phase = { kind: "no_match", lastUserText: text };
-            } else if (res.kind === "match") {
+            } else if (res.kind === "match" && res.matches) {
                 phase = {
                     kind: "match",
                     lastUserText: text,
-                    protocolId: res.protocol_id!,
-                    title: res.title ?? "",
-                    summary: res.summary ?? "",
-                    score: res.score ?? 0,
+                    matches: res.matches,
                 };
             }
         } catch (e) {
@@ -96,23 +90,23 @@
         }
     }
 
-    async function onConfirm(yes: boolean) {
-        if (!sessionId || phase.kind !== "match") return;
+    async function onConfirm(protocolId: string, title: string) {
+        if (!sessionId) return;
         busy = true;
         error = null;
         try {
-            const res = await confirmMatch(sessionId, phase.protocolId, yes);
+            const res = await confirmMatch(sessionId, protocolId, true);
             if (res.kind === "no_match") {
-                phase = { kind: "no_match", lastUserText: phase.lastUserText };
+                phase = { kind: "no_match", lastUserText: "match failed" };
             } else if (res.kind === "ready_to_view") {
-                protocolTitle = phase.title;
-                phase = { kind: "viewing", protocolTitle: phase.title };
+                protocolTitle = title;
+                phase = { kind: "viewing", protocolTitle: title };
             } else if (res.kind === "screening") {
-                protocolTitle = phase.title;
+                protocolTitle = title;
                 phase = {
                     kind: "screening",
-                    lastUserText: phase.lastUserText,
-                    protocolTitle: phase.title,
+                    lastUserText: "confirm",
+                    protocolTitle: title,
                     questionId: res.screening_question!.question_id,
                     questionText: res.screening_question!.text,
                 };
@@ -129,21 +123,17 @@
         busy = true;
         error = null;
         try {
-            const res = await answerScreening(
-                sessionId,
-                phase.questionId,
-                yes,
-            );
+            const res = await answerScreening(sessionId, phase.questionId, yes);
             if (res.kind === "blocked") {
                 phase = {
                     kind: "blocked",
-                    lastUserText: phase.lastUserText,
+                    lastUserText: "screening",
                     message: res.blocked_message ?? "You cannot proceed with this protocol.",
                 };
             } else if (res.kind === "next") {
                 phase = {
                     kind: "screening",
-                    lastUserText: phase.lastUserText,
+                    lastUserText: "screening",
                     protocolTitle: phase.protocolTitle,
                     questionId: res.screening_question!.question_id,
                     questionText: res.screening_question!.text,
@@ -200,8 +190,7 @@
         <div class="intro">
             <h1>What is troubling you today?</h1>
             <p class="muted">
-                Describe it in your own words. {healer.name} has not been vetted by this
-                app.
+                Describe it in your own words. {healer.name} has not been vetted by this app.
             </p>
         </div>
         <form class="composer" onsubmit={onSubmit}>
@@ -224,25 +213,31 @@
     {:else if phase.kind === "thinking"}
         <div class="bubble user">{phase.lastUserText}</div>
         <div class="bubble app">
-            <span class="spinner">Thinking…</span>
+            <span class="spinner-text">Thinking…</span>
         </div>
     {:else if phase.kind === "match"}
         <div class="bubble user">{phase.lastUserText}</div>
         <div class="bubble app">
-            <p class="label">Did you mean this?</p>
-            <div class="match-card">
-                <div class="match-title">{phase.title}</div>
-                <div class="match-summary">{phase.summary}</div>
-                <div class="match-score">match score {phase.score.toFixed(2)}</div>
+            <p class="label">Which of these describes your problem?</p>
+
+            <div class="matches-list">
+                {#each phase.matches as match, i}
+                    <div class="match-card" class:first={i === 0}>
+                        <div class="match-title">{match.title}</div>
+                        <div class="match-summary">{match.summary}</div>
+                        <div class="match-footer">
+                            <span class="match-score">match score {match.score.toFixed(2)}</span>
+                            <button class="primary" onclick={() => onConfirm(match.protocol_id, match.title)} disabled={busy}>
+                                Choose this
+                            </button>
+                        </div>
+                    </div>
+                {/each}
             </div>
-            <div class="row">
-                <button
-                        class="primary"
-                        onclick={() => onConfirm(true)}
-                        disabled={busy}>Yes, that's my problem</button
-                >
-                <button onclick={() => onConfirm(false)} disabled={busy}>
-                    No, something else
+
+            <div class="row" style="margin-top: 1rem;">
+                <button class="secondary" onclick={() => phase = { kind: "no_match", lastUserText: phase.lastUserText }} disabled={busy}>
+                    None of these match
                 </button>
             </div>
         </div>
@@ -252,14 +247,8 @@
             <p class="label">Screening for: {phase.protocolTitle}</p>
             <p class="question">{phase.questionText}</p>
             <div class="row">
-                <button
-                        class="primary"
-                        onclick={() => onAnswerScreening(true)}
-                        disabled={busy}>Yes</button
-                >
-                <button onclick={() => onAnswerScreening(false)} disabled={busy}>
-                    No
-                </button>
+                <button class="primary" onclick={() => onAnswerScreening(true)} disabled={busy}>Yes</button>
+                <button class="secondary" onclick={() => onAnswerScreening(false)} disabled={busy}>No</button>
             </div>
         </div>
     {:else if phase.kind === "viewing"}
@@ -286,10 +275,7 @@
     {:else if phase.kind === "no_match"}
         <div class="bubble user">{phase.lastUserText}</div>
         <div class="bubble app">
-            <p>
-                I don't have a protocol for that. Please contact your healer directly if
-                you would like their advice.
-            </p>
+            <p>I don't have a protocol for that. Please contact your healer directly if you would like their advice.</p>
             <button class="primary" onclick={onStartFresh}>Try another description</button>
         </div>
     {:else if phase.kind === "blocked"}
@@ -321,159 +307,122 @@
         padding: 2rem 1.5rem;
         display: flex;
         flex-direction: column;
-        gap: 1rem;
+        gap: 1.25rem;
     }
     .intro h1 {
-        font-size: 1.6rem;
+        font-size: 1.8rem;
         margin: 0 0 0.5rem;
+        color: #2d3748;
+        font-weight: 700;
+        letter-spacing: -0.02em;
     }
-    .muted {
-        color: #718096;
-        font-size: 0.9rem;
-    }
-    .composer {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-    }
+    .muted { color: #718096; font-size: 0.95rem; }
+    .composer { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1rem; }
     .composer textarea {
         width: 100%;
-        padding: 0.8rem;
+        padding: 1rem;
         font: inherit;
         border: 1px solid #cbd5e0;
-        border-radius: 8px;
+        border-radius: 12px;
         resize: vertical;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+        outline: none;
     }
+    .composer textarea:focus { border-color: #3b826f; }
     .composer button {
         align-self: flex-end;
-        padding: 0.6rem 1.4rem;
-        background: #2b6cb0;
+        padding: 0.7rem 1.5rem;
+        background: #3b826f;
         color: white;
         border: none;
-        border-radius: 4px;
+        border-radius: 8px;
         cursor: pointer;
         font-size: 1rem;
+        font-weight: 600;
     }
+    .composer button:hover:not(:disabled) { background: #2f6b5b; }
+    .composer button:disabled { opacity: 0.5; cursor: not-allowed; }
+
     .bubble {
-        max-width: 90%;
-        padding: 1rem 1.25rem;
-        border-radius: 12px;
-        line-height: 1.5;
+        max-width: 85%;
+        padding: 1.25rem 1.5rem;
+        border-radius: 16px;
+        line-height: 1.6;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.02);
     }
     .bubble.user {
         align-self: flex-end;
-        background: #2b6cb0;
+        background: #3b826f;
         color: white;
         border-bottom-right-radius: 4px;
     }
     .bubble.app {
         align-self: flex-start;
         background: white;
-        border: 1px solid #e2e2e2;
+        border: 1px solid #e2e8f0;
         border-bottom-left-radius: 4px;
     }
-    .bubble.urgent {
-        border-color: #fc8181;
-        background: #fff5f5;
-    }
-    .bubble.blocked {
-        border-color: #f0d878;
-        background: #fff8e6;
-    }
-    .bubble.complete {
-        border-color: #68d391;
-        background: #f0fff4;
-    }
+    .bubble.urgent { border-color: #fc8181; background: #fff5f5; }
+    .bubble.blocked { border-color: #f6e05e; background: #fffff0; }
+    .bubble.complete { border-color: #68d391; background: #f0fff4; }
+
     .label {
-        font-size: 0.85rem;
+        font-size: 0.8rem;
         color: #718096;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        margin: 0 0 0.5rem;
+        margin: 0 0 0.75rem;
+        font-weight: 600;
+    }
+
+    .matches-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
     }
     .match-card {
-        background: #edf2f7;
-        padding: 0.75rem 1rem;
-        border-radius: 6px;
-        margin-bottom: 0.75rem;
+        background: #f7fafc;
+        padding: 1rem;
+        border-radius: 8px;
+        border: 1px solid #edf2f7;
     }
-    .match-title {
-        font-weight: 600;
-        font-size: 1.05rem;
-        margin-bottom: 0.25rem;
+    .match-card.first {
+        border-color: #3b826f;
+        background: #f0f7f5;
     }
-    .match-summary {
-        font-size: 0.9rem;
-        color: #4a5568;
-    }
-    .match-score {
-        font-size: 0.75rem;
-        color: #a0aec0;
-        margin-top: 0.25rem;
-    }
-    .question {
-        font-size: 1.05rem;
-        margin: 0.25rem 0 1rem;
-    }
-    .row {
+    .match-title { font-weight: 600; font-size: 1.1rem; margin-bottom: 0.35rem; color: #2d3748; }
+    .match-summary { font-size: 0.95rem; color: #4a5568; }
+    .match-footer {
         display: flex;
-        gap: 0.5rem;
-        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 0.75rem;
     }
-    .row button,
-    .bubble.app > button {
-        padding: 0.6rem 1.2rem;
-        border-radius: 4px;
-        border: 1px solid #cbd5e0;
-        background: white;
-        cursor: pointer;
-        font-size: 0.95rem;
-        color: #1a202c; /* add explicit default text color */
+    .match-score { font-size: 0.75rem; color: #a0aec0; }
+
+    .question { font-size: 1.1rem; margin: 0.5rem 0 1.25rem; color: #2d3748; }
+    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+
+    button.primary {
+        padding: 0.5rem 1rem; border-radius: 8px; border: 1px solid #3b826f;
+        background: #3b826f; color: white; cursor: pointer; font-weight: 600;
+        transition: background 0.2s; font-size: 0.9rem;
     }
-    .row button.primary,
-    .bubble.app > button.primary {
-        background: #2b6cb0;
-        color: white;
-        border-color: #2b6cb0;
+    button.primary:hover:not(:disabled) { background: #2f6b5b; }
+    button.secondary {
+        padding: 0.5rem 1rem; border-radius: 8px; border: 1px solid #cbd5e0;
+        background: white; color: #4a5568; cursor: pointer; font-size: 0.9rem;
     }
-    button:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
-    .spinner {
-        color: #718096;
-    }
-    .urgent h2 {
-        color: #c53030;
-        margin: 0 0 0.5rem;
-    }
-    .urgent-message {
-        white-space: pre-wrap;
-        font-size: 1rem;
-        margin: 0 0 1rem;
-    }
-    .numbers {
-        list-style: none;
-        padding: 0;
-        margin: 0 0 1rem;
-    }
-    .numbers li {
-        padding: 0.4rem 0;
-        border-bottom: 1px solid #fed7d7;
-    }
-    .numbers li:last-child {
-        border: none;
-    }
-    .blocked h2 {
-        color: #b7791f;
-        margin: 0 0 0.5rem;
-    }
-    .complete h2 {
-        color: #2f855a;
-        margin: 0 0 0.5rem;
-    }
-    .error {
-        color: #c53030;
-        font-size: 0.9rem;
-    }
+    button.secondary:hover:not(:disabled) { background: #f7fafc; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .spinner-text { color: #718096; font-style: italic; }
+    .urgent h2 { color: #c53030; margin: 0 0 0.5rem; font-size: 1.3rem; }
+    .urgent-message { white-space: pre-wrap; font-size: 1rem; margin: 0 0 1rem; }
+    .numbers { list-style: none; padding: 0; margin: 0 0 1rem; }
+    .numbers li { padding: 0.5rem 0; border-bottom: 1px solid #fed7d7; }
+    .numbers li:last-child { border: none; }
+    .blocked h2 { color: #b7791f; margin: 0 0 0.5rem; font-size: 1.3rem; }
+    .complete h2 { color: #2f855a; margin: 0 0 0.5rem; font-size: 1.3rem; }
+    .error { color: #c53030; font-size: 0.9rem; margin-top: 1rem; }
 </style>

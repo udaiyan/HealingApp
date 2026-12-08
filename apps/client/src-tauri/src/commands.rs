@@ -200,10 +200,8 @@ fn import_pack_inner(
     std::fs::create_dir_all(&healers_dir).map_err(|e| format!("mkdir: {e}"))?;
 
     {
-        let sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
-        if !sessions.is_empty() {
-            return Err("Finish or close the active session before importing a pack.".into());
-        }
+        let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+        sessions.clear();
     }
 
     let tmp_dest = healers_dir.join(format!(".import-{}", Uuid::new_v4()));
@@ -244,21 +242,12 @@ fn import_pack_inner(
 
     if let Ok(embedder_guard) = state.embedder.lock() {
         if let Some(embedder) = embedder_guard.as_ref() {
-            let phrases =
-                db::approved_phrases(&conn, healer.id).map_err(|e| format!("phrases: {e}"))?;
+            let phrases = db::approved_phrases(&conn, healer.id).map_err(|e| format!("phrases: {e}"))?;
             for p in &phrases {
-                let needs_regen = p
-                    .embedding
-                    .as_ref()
-                    .is_none_or(|e| e.iter().all(|&v| v == 0.0));
+                let needs_regen = p.embedding.as_ref().is_none_or(|e| e.iter().all(|&v| v == 0.0));
                 if needs_regen {
                     if let Ok(emb) = embedder.embed(&p.text) {
-                        let _ = db::store_phrase_embedding(
-                            &conn,
-                            p.phrase_id,
-                            &emb,
-                            embedder.model_name(),
-                        );
+                        let _ = db::store_phrase_embedding(&conn, p.phrase_id, &emb, embedder.model_name());
                     }
                 }
             }
@@ -367,14 +356,19 @@ pub struct RegionInfo {
 }
 
 #[derive(Serialize)]
+pub struct MatchRow {
+    pub protocol_id: String,
+    pub title: String,
+    pub summary: String,
+    pub score: f32,
+}
+
+#[derive(Serialize)]
 pub struct MessageResponse {
     pub kind: String,
     pub urgent_message: Option<String>,
     pub region: Option<RegionInfo>,
-    pub protocol_id: Option<String>,
-    pub title: Option<String>,
-    pub summary: Option<String>,
-    pub score: Option<f32>,
+    pub matches: Option<Vec<MatchRow>>,
 }
 
 #[tauri::command]
@@ -394,12 +388,8 @@ pub fn send_message(
 
     if let Some(hit) = healing_safety::check_and_classify(&text, &region_id) {
         let (msg, region) = match hit {
-            healing_safety::RedFlagHit::Emergency {
-                message, region, ..
-            } => (message, region),
-            healing_safety::RedFlagHit::Crisis {
-                message, region, ..
-            } => (message, region),
+            healing_safety::RedFlagHit::Emergency { message, region, .. } => (message, region),
+            healing_safety::RedFlagHit::Crisis { message, region, .. } => (message, region),
         };
         let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         let session = sessions
@@ -418,10 +408,7 @@ pub fn send_message(
                 urgent: region.urgent,
                 crisis: region.crisis,
             }),
-            protocol_id: None,
-            title: None,
-            summary: None,
-            score: None,
+            matches: None,
         });
     }
 
@@ -448,22 +435,16 @@ pub fn send_message(
         "Instruct: Given a sentence, retrieve the matching protocol.\nQuery: {}",
         text
     );
-    let query_emb = embedder
-        .embed(&query_text)
-        .map_err(|e| format!("embed: {e}"))?;
+    let query_emb = embedder.embed(&query_text).map_err(|e| format!("embed: {e}"))?;
 
     let mut best: std::collections::HashMap<Uuid, (f32, String)> = std::collections::HashMap::new();
 
     for p in &phrases {
-        let needs_regen = p
-            .embedding
-            .as_ref()
-            .is_none_or(|e| e.iter().all(|&v| v == 0.0));
+        let needs_regen = p.embedding.as_ref().is_none_or(|e| e.iter().all(|&v| v == 0.0));
         let emb = if needs_regen {
             match embedder.embed(&p.text) {
                 Ok(e) => {
-                    let _ =
-                        db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
+                    let _ = db::store_phrase_embedding(&conn, p.phrase_id, &e, embedder.model_name());
                     e
                 }
                 Err(_) => continue,
@@ -472,13 +453,9 @@ pub fn send_message(
             p.embedding.as_ref().unwrap().clone()
         };
         let sim = healing_ai::cosine(&query_emb, &emb);
+        println!("Score for phrase '{}': {:.3}", p.text, sim);
         best.entry(p.protocol_id)
-            .and_modify(|(b, bp)| {
-                if sim > *b {
-                    *b = sim;
-                    *bp = p.text.clone();
-                }
-            })
+            .and_modify(|(b, bp)| { if sim > *b { *b = sim; *bp = p.text.clone(); } })
             .or_insert((sim, p.text.clone()));
     }
 
@@ -486,13 +463,9 @@ pub fn send_message(
         if !phrases.iter().any(|p| p.protocol_id == rec.id) {
             if let Ok(e) = embedder.embed(&rec.title) {
                 let sim = healing_ai::cosine(&query_emb, &e);
+                println!("Score for title '{}': {:.3}", rec.title, sim);
                 best.entry(rec.id)
-                    .and_modify(|(b, bp)| {
-                        if sim > *b {
-                            *b = sim;
-                            *bp = rec.title.clone();
-                        }
-                    })
+                    .and_modify(|(b, bp)| { if sim > *b { *b = sim; *bp = rec.title.clone(); } })
                     .or_insert((sim, rec.title.clone()));
             }
         }
@@ -500,9 +473,10 @@ pub fn send_message(
 
     let mut ranked: Vec<(Uuid, f32)> = best.iter().map(|(id, (s, _))| (*id, *s)).collect();
     ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    ranked.truncate(5);
+    ranked.truncate(3); // Show up to 3 options
 
     if ranked.is_empty() || ranked[0].1 < MIN_SIMILARITY {
+        println!("-> Retrieval failed (empty or below threshold)");
         let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         let session = sessions
             .get_mut(&sid)
@@ -513,12 +487,11 @@ pub fn send_message(
             kind: "no_match".into(),
             urgent_message: None,
             region: None,
-            protocol_id: None,
-            title: None,
-            summary: None,
-            score: None,
+            matches: None,
         });
     }
+
+    println!("-> Retrieval succeeded. Top score: {:.3}", ranked[0].1);
 
     let chooser_guard = state.chooser.lock().map_err(|e| format!("lock: {e}"))?;
     let chooser = chooser_guard
@@ -551,9 +524,13 @@ pub fn send_message(
         });
     }
 
+    println!("Candidates passed to model: {:?}", candidates);
+
     let decision = chooser
         .choose(&text, &candidates, &questions)
         .map_err(|e| format!("choose: {e}"))?;
+
+    println!("-> Chooser returned: {:?}", decision);
 
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
     let session = sessions
@@ -562,43 +539,35 @@ pub fn send_message(
     session.client_texts.push(text);
 
     match decision {
-        healing_ai::Decision::Match { protocol_id } => {
-            let p = protocols
+        healing_ai::Decision::Match { protocol_id } | healing_ai::Decision::Ask { protocol_id, .. } => {
+            // If the LLM says match, we show the top 3 options to the user.
+            // We ensure the LLM's choice is first in the list.
+            let mut matches: Vec<MatchRow> = ranked
                 .iter()
-                .find(|x| x.id == protocol_id)
-                .ok_or("protocol disappeared")?;
+                .filter_map(|(id, score)| {
+                    protocols.iter().find(|p| p.id == *id).map(|p| MatchRow {
+                        protocol_id: id.to_string(),
+                        title: p.title.clone(),
+                        summary: p.summary.clone(),
+                        score: *score,
+                    })
+                })
+                .collect();
+
+            matches.sort_by(|a, b| {
+                if a.protocol_id == protocol_id.to_string() { std::cmp::Ordering::Less }
+                else if b.protocol_id == protocol_id.to_string() { std::cmp::Ordering::Greater }
+                else { b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal) }
+            });
+
             session.state = SessionState::AwaitingConfirmation;
-            session.matched_protocol_id = Some(protocol_id);
-            session.matched_protocol_title = Some(p.title.clone());
+            // We don't set matched_protocol_id here anymore, we wait for the user to pick!
+
             Ok(MessageResponse {
                 kind: "match".into(),
                 urgent_message: None,
                 region: None,
-                protocol_id: Some(protocol_id.to_string()),
-                title: Some(p.title.clone()),
-                summary: Some(p.summary.clone()),
-                score: None,
-            })
-        }
-        healing_ai::Decision::Ask {
-            protocol_id,
-            question_id: _,
-        } => {
-            let p = protocols
-                .iter()
-                .find(|x| x.id == protocol_id)
-                .ok_or("protocol disappeared")?;
-            session.state = SessionState::AwaitingConfirmation;
-            session.matched_protocol_id = Some(protocol_id);
-            session.matched_protocol_title = Some(p.title.clone());
-            Ok(MessageResponse {
-                kind: "match".into(),
-                urgent_message: None,
-                region: None,
-                protocol_id: Some(protocol_id.to_string()),
-                title: Some(p.title.clone()),
-                summary: Some(p.summary.clone()),
-                score: None,
+                matches: Some(matches),
             })
         }
         healing_ai::Decision::None => {
@@ -607,10 +576,7 @@ pub fn send_message(
                 kind: "no_match".into(),
                 urgent_message: None,
                 region: None,
-                protocol_id: None,
-                title: None,
-                summary: None,
-                score: None,
+                matches: None,
             })
         }
     }
@@ -659,17 +625,16 @@ pub fn confirm_match(
         });
     }
 
-    if session.matched_protocol_id != Some(pid) {
-        return Err("Wrong protocol".into());
-    }
-
+    // The user clicked a specific protocol, so we use that ID
     let healer_id = session.healer_id;
-    let conn =
-        Connection::open(state.healer_content_db(healer_id)).map_err(|e| format!("open: {e}"))?;
+    let conn = Connection::open(state.healer_content_db(healer_id))
+        .map_err(|e| format!("open: {e}"))?;
     let bundle: ProtocolBundle = db::get_bundle(&conn, pid)
         .map_err(|e| format!("get: {e}"))?
         .ok_or_else(|| "protocol missing".to_string())?;
 
+    session.matched_protocol_id = Some(pid);
+    session.matched_protocol_title = Some(bundle.protocol.title.clone());
     session.matched_protocol_version = Some(bundle.protocol.version);
     session.stop_advice = bundle.protocol.stop_advice.clone();
     session.see_doctor = bundle.protocol.see_doctor.clone();
@@ -812,8 +777,8 @@ pub fn get_step(
         (s.healer_id, pid)
     };
 
-    let conn =
-        Connection::open(state.healer_content_db(healer_id)).map_err(|e| format!("open: {e}"))?;
+    let conn = Connection::open(state.healer_content_db(healer_id))
+        .map_err(|e| format!("open: {e}"))?;
     let steps = db::steps_for(&conn, protocol_id).map_err(|e| format!("steps: {e}"))?;
     let step = steps.get(index).ok_or_else(|| "no step".to_string())?;
 
@@ -923,7 +888,11 @@ pub fn complete_session(state: State<'_, ClientState>, session_id: String) -> Re
     Ok(())
 }
 
-fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> Result<(), String> {
+fn record_session_on_terminal(
+    state: &ClientState,
+    sid: Uuid,
+    outcome: &str,
+) -> Result<(), String> {
     let session = {
         let sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
         sessions.get(&sid).cloned()
@@ -932,7 +901,8 @@ fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> 
         return Ok(());
     };
 
-    let conn = db::open_session(&state.session_db()).map_err(|e| format!("session db: {e}"))?;
+    let conn =
+        db::open_session(&state.session_db()).map_err(|e| format!("session db: {e}"))?;
     let ended_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     conn.execute(
         "INSERT OR REPLACE INTO session (id, started_at, ended_at, healer_id, healer_name,
@@ -951,7 +921,7 @@ fn record_session_on_terminal(state: &ClientState, sid: Uuid, outcome: &str) -> 
             outcome,
         ],
     )
-    .map_err(|e| format!("insert session: {e}"))?;
+        .map_err(|e| format!("insert session: {e}"))?;
 
     state
         .sessions
@@ -1076,4 +1046,11 @@ pub fn delete_history(state: State<'_, ClientState>) -> Result<(), String> {
             .map_err(|e| format!("delete: {e}"))?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn check_models_loaded(state: State<'_, ClientState>) -> Result<bool, String> {
+    let embedder = state.embedder.lock().map_err(|e| format!("lock: {e}"))?.is_some();
+    let chooser = state.chooser.lock().map_err(|e| format!("lock: {e}"))?.is_some();
+    Ok(embedder && chooser)
 }

@@ -35,14 +35,14 @@
 
 <div class="page">
     <div class="card">
-        <h1>Healing Client</h1>
+        <h1>Welcome</h1>
         <div class="notice">
             <strong>Demonstration software. Not a medical device.</strong>
             Do not use for health decisions. If you have a medical emergency, call your
             local emergency number.
         </div>
 
-        <p>
+        <p class="intro">
             This app matches a description you type to a protocol written by a healer,
             then shows their exact steps. The app does not diagnose, and the healer has
             not been vetted by this app.
@@ -50,7 +50,7 @@
 
         <form onsubmit={submit}>
             <fieldset>
-                <legend>Confirm before continuing</legend>
+                <legend>Confirmation</legend>
                 <label class="check">
                     <input type="checkbox" bind:checked={ageOk} />
                     I am 18 or older.
@@ -62,13 +62,15 @@
             </fieldset>
 
             <fieldset>
-                <legend>Where are you?</legend>
-                {#each regions as r}
-                    <label class="check">
-                        <input type="radio" name="region" value={r.id} bind:group={regionId} />
-                        {r.label}
-                    </label>
-                {/each}
+                <legend>Region</legend>
+                <div class="radio-group">
+                    {#each regions as r}
+                        <label class="radio">
+                            <input type="radio" name="region" value={r.id} bind:group={regionId} />
+                            {r.label}
+                        </label>
+                    {/each}
+                </div>
                 <p class="hint">Used to show the right emergency number.</p>
             </fieldset>
 
@@ -93,63 +95,85 @@
     }
     .card {
         background: white;
-        padding: 2rem;
-        border-radius: 8px;
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-        max-width: 34rem;
+        padding: 2.5rem;
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+        max-width: 32rem;
         width: 100%;
     }
     h1 {
-        margin: 0 0 1rem;
-        font-size: 1.6rem;
+        margin: 0 0 1.5rem;
+        font-size: 1.8rem;
+        color: #2d3748;
+        font-weight: 700;
+        letter-spacing: -0.02em;
     }
     .notice {
-        background: #fff8e6;
-        border: 1px solid #f0d878;
-        padding: 0.75rem 1rem;
-        border-radius: 4px;
-        margin-bottom: 1rem;
+        background: #fff5f5;
+        border-left: 4px solid #fc8181;
+        padding: 1rem;
+        border-radius: 6px;
+        margin-bottom: 1.5rem;
         font-size: 0.9rem;
-        line-height: 1.5;
+        color: #742a2a;
+    }
+    .intro {
+        color: #4a5568;
+        font-size: 0.95rem;
+        margin-bottom: 2rem;
     }
     fieldset {
         border: none;
         padding: 0;
-        margin: 0 0 1rem;
+        margin: 0 0 1.5rem;
     }
     legend {
         font-weight: 600;
         padding: 0;
-        margin-bottom: 0.5rem;
+        margin-bottom: 0.75rem;
+        color: #2d3748;
     }
     label.check {
         display: flex;
         align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 0.75rem;
+        cursor: pointer;
+        color: #4a5568;
+    }
+    .radio-group {
+        display: flex;
+        gap: 1.5rem;
+    }
+    label.radio {
+        display: flex;
+        align-items: center;
         gap: 0.5rem;
-        margin-bottom: 0.5rem;
+        cursor: pointer;
+        color: #4a5568;
     }
     .hint {
-        font-size: 0.8rem;
-        color: #718096;
-        margin: 0.25rem 0 0;
+        font-size: 0.85rem;
+        color: #a0aec0;
+        margin: 0.5rem 0 0;
     }
     .error {
         color: #c53030;
         font-size: 0.9rem;
+        margin-bottom: 1rem;
     }
     button {
         width: 100%;
         padding: 0.8rem;
         font-size: 1rem;
-        background: #2b6cb0;
+        font-weight: 600;
+        background: #3b826f;
         color: white;
         border: none;
-        border-radius: 4px;
+        border-radius: 8px;
         cursor: pointer;
-        margin-top: 0.5rem;
+        transition: background 0.2s;
     }
-    button:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
+    button:hover:not(:disabled) { background: #2f6b5b; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

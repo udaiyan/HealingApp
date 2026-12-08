@@ -854,3 +854,18 @@ pub fn restore(
         path: Some(src.display().to_string()),
     })
 }
+
+#[tauri::command]
+pub fn check_models_loaded(state: State<'_, StudioState>) -> Result<bool, String> {
+    let embedder = state
+        .embedder
+        .lock()
+        .map_err(|e| format!("lock: {e}"))?
+        .is_some();
+    let chooser = state
+        .chooser
+        .lock()
+        .map_err(|e| format!("lock: {e}"))?
+        .is_some();
+    Ok(embedder && chooser)
+}

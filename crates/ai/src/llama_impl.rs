@@ -1,11 +1,11 @@
-use std::num::NonZeroU32;
 use std::path::Path;
+use std::num::NonZeroU32;
 use std::sync::{Arc, OnceLock};
 
 use llama_cpp_2::{
+    llama_batch::LlamaBatch,
     context::params::LlamaContextParams,
     llama_backend::LlamaBackend,
-    llama_batch::LlamaBatch,
     model::{params::LlamaModelParams, LlamaModel},
     sampling::LlamaSampler,
 };
@@ -48,8 +48,7 @@ impl Embedder for LlamaEmbedder {
             .with_n_ctx(NonZeroU32::new(512))
             .with_embeddings(true);
 
-        let mut ctx = self
-            .model
+        let mut ctx = self.model
             .new_context(&self.backend, ctx_params)
             .map_err(|e| AiError::Unavailable(format!("new context: {e}")))?;
 
@@ -97,25 +96,29 @@ impl Chooser for LlamaChooser {
         candidates: &[Candidate],
         questions: &[Question],
     ) -> Result<Decision, AiError> {
-        let ctx_params = LlamaContextParams::default().with_n_ctx(NonZeroU32::new(2048));
+        let ctx_params = LlamaContextParams::default()
+            .with_n_ctx(NonZeroU32::new(2048));
 
-        let mut ctx = self
-            .model
+        let mut ctx = self.model
             .new_context(&self.backend, ctx_params)
             .map_err(|e| AiError::Unavailable(format!("new context: {e}")))?;
 
         let mut prompt = String::new();
 
-        // Few-Shot Prompt with strict Gemma 4 formatting
         prompt.push_str("<start_of_turn>user\n");
-        prompt.push_str("You match a description to a protocol. Output EXACTLY one JSON object.\n");
+        prompt.push_str("You are an AI assistant. You must pick the best matching protocol from the list below.\n");
+        prompt.push_str("If none fit, output none. Only output JSON.\n\n");
+
         prompt.push_str("Example 1:\n");
         prompt.push_str("Description: my neck hurts\n");
-        prompt.push_str("Candidates: - alias: p1, title: Neck Stretch, summary: Stretch neck\n");
+        prompt.push_str("Candidates:\n");
+        prompt.push_str("- alias: p1, title: Neck Stretch, summary: Stretch neck\n");
         prompt.push_str("Output: {\"decision\":\"match\",\"id\":\"p1\"}\n\n");
+
         prompt.push_str("Example 2:\n");
         prompt.push_str("Description: I have a fever\n");
-        prompt.push_str("Candidates: - alias: p1, title: Neck Stretch, summary: Stretch neck\n");
+        prompt.push_str("Candidates:\n");
+        prompt.push_str("- alias: p1, title: Neck Stretch, summary: Stretch neck\n");
         prompt.push_str("Output: {\"decision\":\"none\"}\n\n");
 
         prompt.push_str(&format!("Description: {}\n", text));
@@ -133,7 +136,8 @@ impl Chooser for LlamaChooser {
                 prompt.push_str(&format!("- alias: {}, text: {}\n", q.alias, q.text));
             }
         }
-        prompt.push_str("<end_of_turn>\n<start_of_turn>model\n");
+
+        prompt.push_str("<end_of_turn>\n<start_of_turn>model\n{\"decision\":\"");
 
         let vocab = self.model.vocab();
         let tokens = vocab.tokenize(prompt.as_bytes(), true, false);
@@ -151,10 +155,10 @@ impl Chooser for LlamaChooser {
 
         let mut sampler = LlamaSampler::greedy();
 
-        let mut output = String::new();
+        let mut output = String::from("{\"decision\":\"");
         let mut n_past = tokens.len() as i32;
         let mut generated = 0;
-        let max_tokens = 32; // JSON is short, 32 is plenty.
+        let max_tokens = 32;
 
         loop {
             if generated >= max_tokens {
@@ -174,13 +178,11 @@ impl Chooser for LlamaChooser {
 
             generated += 1;
 
-            // Stop if we see a closing brace.
             if output.contains('}') {
                 break;
             }
 
-            // Stop if the model hallucinates control tokens or fails to start with '{'
-            if output.contains('<') || (generated > 5 && !output.contains('{')) {
+            if output.contains('<') {
                 break;
             }
 
@@ -196,39 +198,43 @@ impl Chooser for LlamaChooser {
             sampler.accept(token);
         }
 
+        println!("Raw model output: {}", output);
+
         let json_str = extract_json(&output);
 
-        // Safe fallback: If the model failed to produce valid JSON, default to None.
         let parsed: serde_json::Value = match serde_json::from_str(json_str) {
             Ok(v) => v,
-            Err(_) => {
-                println!("\nModel output invalid or hallucinated. Defaulting to None.");
+            Err(e) => {
+                println!("JSON parse failed: {e}. Defaulting to None.");
                 return Ok(Decision::None);
             }
         };
 
-        if let Some("match") = parsed["decision"].as_str() {
-            if let Some(id) = parsed["id"].as_str() {
-                for c in candidates {
-                    if c.alias == id {
-                        return Ok(Decision::Match {
-                            protocol_id: c.protocol_id,
-                        });
+        if let Some(decision) = parsed["decision"].as_str().map(|s| s.trim()) {
+            if decision == "match" {
+                if let Some(id) = parsed["id"].as_str().map(|s| s.trim()) {
+                    for c in candidates {
+                        if c.alias == id {
+                            return Ok(Decision::Match {
+                                protocol_id: c.protocol_id,
+                            });
+                        }
                     }
                 }
-            }
-        } else if let Some("ask") = parsed["decision"].as_str() {
-            if let Some(qid) = parsed["q"].as_str() {
-                for q in questions {
-                    if q.alias == qid {
-                        return Ok(Decision::Ask {
-                            protocol_id: candidates[0].protocol_id,
-                            question_id: q.question_id,
-                        });
+            } else if decision == "ask" {
+                if let Some(qid) = parsed["q"].as_str().map(|s| s.trim()) {
+                    for q in questions {
+                        if q.alias == qid {
+                            return Ok(Decision::Ask {
+                                protocol_id: candidates[0].protocol_id,
+                                question_id: q.question_id,
+                            });
+                        }
                     }
                 }
             }
         }
+
         Ok(Decision::None)
     }
 
@@ -254,17 +260,11 @@ pub fn build_grammar(candidates: &[Candidate], questions: &[Question]) -> String
         return "root ::= \"{\\\"decision\\\":\\\"none\\\"}\"\n".to_string();
     }
 
-    let pids: Vec<String> = candidates
-        .iter()
-        .map(|c| format!("\"{}\"", c.alias))
-        .collect();
+    let pids: Vec<String> = candidates.iter().map(|c| format!("\"{}\"", c.alias)).collect();
     let pid_rule = pids.join(" | ");
 
     if !questions.is_empty() {
-        let qids: Vec<String> = questions
-            .iter()
-            .map(|q| format!("\"{}\"", q.alias))
-            .collect();
+        let qids: Vec<String> = questions.iter().map(|q| format!("\"{}\"", q.alias)).collect();
         let qid_rule = qids.join(" | ");
 
         g.push_str("root ::= match | ask | none\n");

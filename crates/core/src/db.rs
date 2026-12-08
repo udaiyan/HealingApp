@@ -105,11 +105,25 @@ pub fn open_session(path: &Path) -> Result<Connection> {
 
     let key_hex = get_or_create_session_key()?;
 
-    let conn = Connection::open(path)?;
+    let mut conn = Connection::open(path)?;
     conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", key_hex))?;
 
-    // Forces the key to be checked before any other statement.
-    let _: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+    // Test if the DB is valid and encrypted with this key.
+    // If this is an old plaintext DB from Phase 4/5, it will fail here.
+    if conn
+        .query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .is_err()
+    {
+        drop(conn);
+        // Backup the old file just in case, then create a new encrypted one
+        let backup_path = path.with_extension("db.bak");
+        let _ = std::fs::rename(path, backup_path);
+
+        conn = Connection::open(path)?;
+        conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", key_hex))?;
+    }
 
     migrate(&conn, SESSION_MIGRATIONS)?;
     Ok(conn)
